@@ -1,0 +1,174 @@
+#!/bin/bash
+# 用药管理 —— 运行控制
+#
+# 飞牛统一网关微应用（micro_app）：只监听 Unix Socket，不占用 TCP 端口。
+# 身份由网关注入的 X-Trim-Username 提供，不需要应用自己的登录页。
+#
+# 返回值约定（飞牛按返回码判定状态）：
+#   status → exit 0 = 运行中；exit 3 = 未运行
+
+APP_NAME="medcare-lite"
+DEST="${TRIM_APPDEST:-/var/apps/${APP_NAME}/target}"
+VAR="${TRIM_PKGVAR:-/var/apps/${APP_NAME}/var}"
+
+# 数据库放共享区而不是 appdata：
+# 飞牛卸载应用会把整个 TRIM_PKGVAR（/vol1/@appdata/<app>）删掉，
+# 用药记录跟着没就等于「卸了再装，历史全没了」。
+# @appshare 在卸载后保留，是与用户其他应用共享的持久目录。
+VOL_ROOT="$(dirname "$(dirname "$VAR")")"
+DATA_DIR="${VOL_ROOT}/@appshare/${APP_NAME}/data"
+
+PID_FILE="${VAR}/app.pid"
+SOCK="${DEST}/${APP_NAME}.sock"
+LOG_DIR="${VAR}/logs"
+OUT_FILE="${VAR}/startup.log"
+
+mkdir -p "${LOG_DIR}" 2>/dev/null
+
+log_msg() {
+    local timestamp
+    timestamp=$(date '+%Y-%m-%d %H:%M:%S')
+    printf '%s [INFO] %s\n' "${timestamp}" "$1" >> "${OUT_FILE}" 2>/dev/null
+}
+
+check_process() {
+    kill -0 "$1" 2>/dev/null
+}
+
+pid_of() {
+    head -n 1 "${PID_FILE}" 2>/dev/null | tr -d '[:space:]'
+}
+
+process_alive() {
+    local pid
+    pid="$(pid_of)"
+    [ -n "${pid}" ] && check_process "${pid}"
+}
+
+# 就绪判定：网关只认 socket —— socket 文件在，说明进程已经把监听建好了。
+probe_ready() {
+    [ -S "${SOCK}" ]
+}
+
+wait_ready() {
+    local limit="${1:-20}" count=0
+    while [ "${count}" -lt "${limit}" ]; do
+        if ! process_alive; then
+            log_msg "process exited before becoming ready"
+            return 1
+        fi
+        if probe_ready; then
+            log_msg "ready after ${count}s (socket ${SOCK})"
+            return 0
+        fi
+        sleep 1
+        count=$((count + 1))
+    done
+    log_msg "not ready within ${limit}s"
+    return 1
+}
+
+do_start() {
+    if process_alive; then
+        wait_ready 10
+        return $?
+    fi
+    rm -f "${PID_FILE}"
+    mkdir -p "${VAR}/backups" "${LOG_DIR}"
+
+    if [ ! -x "${DEST}/medcare" ]; then
+        log_msg "找不到可执行文件 ${DEST}/medcare"
+        echo "未找到应用主程序，请重新安装。" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+        return 1
+    fi
+
+    # OCR 引擎（rapidocr）的依赖：优先用应用私有的一份（数据目录下的 pylibs，
+    # 由 `pip install --target` 装进来）；没有才退回找系统里带 numpy 的 site-packages。
+    # 都找不到就跳过 —— OCR 是增强功能，不可用时应用照常运行。
+    if [ -d "${VAR}/pylibs" ]; then
+        export PYTHONPATH="${VAR}/pylibs${PYTHONPATH:+:$PYTHONPATH}"
+        log_msg "ocr pythonpath=${VAR}/pylibs"
+    elif [ -z "${PYTHONPATH:-}" ]; then
+        for d in /vol1/@appcenter/*/site-packages /vol2/@appcenter/*/site-packages /vol3/@appcenter/*/site-packages; do
+            if [ -d "${d}/numpy" ]; then
+                export PYTHONPATH="${d}"
+                log_msg "ocr pythonpath=${d}"
+                break
+            fi
+        done
+    fi
+
+    # 首次在新位置启动：建目录、迁走旧库（老版本把 db 放在 appdata 里）
+    mkdir -p "${DATA_DIR}" 2>/dev/null || true
+    if [ ! -f "${DATA_DIR}/medcare.db" ] && [ -f "${VAR}/medcare.db" ]; then
+        cp -a "${VAR}/medcare.db" "${DATA_DIR}/medcare.db" 2>/dev/null && \
+            log_msg "已把旧数据库迁移到 ${DATA_DIR}" || \
+            log_msg "旧数据库迁移失败，将使用新库"
+        # -wal/-shm 一起带走，否则可能丢最近的写入
+        [ -f "${VAR}/medcare.db-wal" ] && cp -a "${VAR}/medcare.db-wal" "${DATA_DIR}/" 2>/dev/null || true
+        [ -f "${VAR}/medcare.db-shm" ] && cp -a "${VAR}/medcare.db-shm" "${DATA_DIR}/" 2>/dev/null || true
+    fi
+
+    log_msg "starting (socket ${SOCK}, data ${DATA_DIR})"
+    cd "${DEST}" || return 1
+    ./medcare \
+        -data-dir "${DATA_DIR}" \
+        -web-dir "${DEST}/ui" \
+        -port 0 \
+        -fnos-app \
+        -gateway-prefix "/app/medcare-lite" \
+        -gateway-socket "${SOCK}" >> "${OUT_FILE}" 2>&1 &
+
+    printf "%s" "$!" > "${PID_FILE}"
+    log_msg "started pid=$!"
+
+    if wait_ready 20; then
+        return 0
+    fi
+    echo "用药管理启动超时：网关 socket 未就绪，详见数据目录 startup.log。" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+    return 1
+}
+
+do_stop() {
+    log_msg "stopping ..."
+    local pid count
+    pid="$(pid_of)"
+    if [ -n "${pid}" ] && check_process "${pid}"; then
+        kill -TERM "${pid}" >/dev/null 2>&1
+        count=0
+        while check_process "${pid}" && [ ${count} -lt 10 ]; do
+            sleep 1
+            count=$((count + 1))
+        done
+        if check_process "${pid}"; then
+            log_msg "send KILL to pid ${pid}"
+            kill -KILL "${pid}" >/dev/null 2>&1
+            sleep 1
+        fi
+    fi
+    rm -f "${PID_FILE}" "${SOCK}"
+    log_msg "stopped"
+    return 0
+}
+
+case "$1" in
+start)
+    do_start
+    ;;
+stop)
+    do_stop
+    ;;
+status)
+    if process_alive && probe_ready; then
+        exit 0
+    fi
+    exit 3
+    ;;
+restart)
+    do_stop
+    do_start
+    ;;
+*)
+    exit 1
+    ;;
+esac

@@ -1,0 +1,292 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ─────────────────────────────────────────────
+   设计 token：5 套配色 × 亮暗，全部走 CSS 变量。
+   切换主题只改 <html data-theme> / <html data-palette>，
+   不重排组件、不重渲染。
+   ───────────────────────────────────────────── */
+
+:root {
+  /* 热力图三态色：格子与图例共用，避免两处写死造成颜色对不上 */
+  --heat-full: var(--ok);
+  --heat-partial: var(--warn);
+  --heat-missed: var(--danger);
+  --radius: 10px;
+  --radius-lg: 12px;
+  --tap: 44px; /* 最小触控区 */
+  --shadow: 0 1px 2px rgba(35, 38, 43, 0.07);
+  /* 版面宽度：内容与顶栏共用一份，避免两层各写一个数导致错位 */
+  --page-w: 1440px;
+  --page-pad: 24px;
+}
+
+/* 1. 温润药本（默认） */
+:root[data-palette='warm'][data-theme='light'] {
+  --bg: #f6f4ef;
+  --surface: #fffdf9;
+  --surface-2: #f7f5f0;
+  --text: #23262b;
+  --muted: #6b7280;
+  --border: #e3ded4;
+  --primary: #3f6f5f;
+  --primary-soft: #e9f0ec;
+  --danger: #a33a2e;
+  --warn: #8a5a00;
+  --ok: #2f6b46;
+}
+:root[data-palette='warm'][data-theme='dark'] {
+  --bg: #0f1216;
+  --surface: #171b21;
+  --surface-2: #1e232b;
+  --text: #e7eaef;
+  --muted: #8b95a4;
+  --border: #2a3038;
+  --primary: #4f9d80;
+  --primary-soft: #183026;
+  --danger: #e0796a;
+  --warn: #d9a955;
+  --ok: #54bf8b;
+}
+
+/* 2. 清风医疗 */
+:root[data-palette='cool'][data-theme='light'] {
+  --bg: #f2f6fa;
+  --surface: #ffffff;
+  --surface-2: #e8eff7;
+  --text: #1c2530;
+  --muted: #6b7c8f;
+  --border: #dbe4ee;
+  --primary: #2f6fa8;
+  --primary-soft: #e2edf8;
+  --danger: #c0392b;
+  --warn: #a9761b;
+  --ok: #1f7a5c;
+}
+:root[data-palette='cool'][data-theme='dark'] {
+  --bg: #0f151b;
+  --surface: #18212a;
+  --surface-2: #212c37;
+  --text: #e6eef7;
+  --muted: #8296ab;
+  --border: #2a3743;
+  --primary: #6fb0e6;
+  --primary-soft: #1d3242;
+  --danger: #e57368;
+  --warn: #d4a72c;
+  --ok: #4fc39b;
+}
+
+/* 3. 深夜护航 */
+:root[data-palette='night'][data-theme='light'] {
+  --bg: #f4f4f6;
+  --surface: #ffffff;
+  --surface-2: #ebebf0;
+  --text: #1e1e24;
+  --muted: #71717f;
+  --border: #e0e0e6;
+  --primary: #4c4f9c;
+  --primary-soft: #e8e8f5;
+  --danger: #c0392b;
+  --warn: #a9761b;
+  --ok: #2e7d5b;
+}
+:root[data-palette='night'][data-theme='dark'] {
+  --bg: #0e0e13;
+  --surface: #17171f;
+  --surface-2: #20202b;
+  --text: #e8e8f0;
+  --muted: #8888a0;
+  --border: #2a2a38;
+  --primary: #8b8ff0;
+  --primary-soft: #23233a;
+  --danger: #e57368;
+  --warn: #d4a72c;
+  --ok: #4fc39b;
+}
+
+/* 4. 柔光珊瑚 */
+:root[data-palette='coral'][data-theme='light'] {
+  --bg: #fdf4f1;
+  --surface: #ffffff;
+  --surface-2: #f8e8e3;
+  --text: #33211d;
+  --muted: #96706a;
+  --border: #f0dcd6;
+  --primary: #c25a48;
+  --primary-soft: #fbe4df;
+  --danger: #b03a2e;
+  --warn: #a9761b;
+  --ok: #2e7d5b;
+}
+:root[data-palette='coral'][data-theme='dark'] {
+  --bg: #1a1210;
+  --surface: #241917;
+  --surface-2: #2f211e;
+  --text: #f7e9e5;
+  --muted: #a08a84;
+  --border: #3b2a26;
+  --primary: #e88b76;
+  --primary-soft: #3b2420;
+  --danger: #e57368;
+  --warn: #d4a72c;
+  --ok: #5fbf94;
+}
+
+/* 5. 素简黑白 */
+:root[data-palette='mono'][data-theme='light'] {
+  --bg: #fafafa;
+  --surface: #ffffff;
+  --surface-2: #f0f0f0;
+  --text: #141414;
+  --muted: #757575;
+  --border: #e0e0e0;
+  --primary: #222222;
+  --primary-soft: #ebebeb;
+  --danger: #c0392b;
+  --warn: #8a6d1f;
+  --ok: #2e7d5b;
+}
+:root[data-palette='mono'][data-theme='dark'] {
+  --bg: #0d0d0d;
+  --surface: #161616;
+  --surface-2: #1f1f1f;
+  --text: #ededed;
+  --muted: #8a8a8a;
+  --border: #2a2a2a;
+  --primary: #d4d4d4;
+  --primary-soft: #262626;
+  --danger: #e57368;
+  --warn: #d4a72c;
+  --ok: #5fbf94;
+}
+
+/* ───────────────────────────── 基础 ───────────────────────────── */
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  /* 输入框统一 16px，避免 iOS 聚焦自动放大 */
+  font-size: 16px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border: none;
+  background: none;
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+  font-size: 16px;
+  color: inherit;
+}
+
+/* 移动端不出现横向滚动 */
+html,
+body {
+  overflow-x: hidden;
+}
+
+/* 滚动条（桌面） */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* 安全区（iPhone 刘海/底部横条） */
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+/* 禁用原生弹窗后，用这套类做统一过渡 */
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.18s ease;
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
+.sheet-enter-active,
+.sheet-leave-active {
+  transition: transform 0.22s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.22s ease;
+}
+.sheet-enter-from,
+.sheet-leave-to {
+  transform: translateY(100%);
+  opacity: 0.6;
+}
+
+@media (min-width: 640px) {
+  .sheet-enter-from,
+  .sheet-leave-to {
+    transform: translateY(12px) scale(0.98);
+  }
+}
+
+/* 数字用等宽，避免跳动 */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 隐藏滚动条但保留滚动能力（时段选择器等） */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+
+/* ── 页面切换：淡入 + 轻微上移（对齐 EasyNVR 的 pageIn） ── */
+.page-enter-active {
+  animation: pageIn 0.28s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+@keyframes pageIn {
+  from {
+    opacity: 0;
+    transform: translateY(9px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-enter-active {
+    animation: none;
+  }
+}

@@ -1,0 +1,9 @@
+#!/bin/bash
+
+### 卸载后调用。wizard_delete_data 来自 wizard/uninstall 的单选。
+
+if [ "${wizard_delete_data}" = "true" ] && [ -n "${TRIM_PKGVAR}" ] && [ -d "${TRIM_PKGVAR}" ]; then
+    find "${TRIM_PKGVAR}" -mindepth 1 -delete 2>/dev/null
+fi
+
+exit 0
