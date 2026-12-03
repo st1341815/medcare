@@ -1,0 +1,22 @@
+appname                    = medcare-lite
+version                     = 1.0.0
+display_name                = 用药管理
+desc                       = 单人自托管的用药管理：药品档案（含制药厂与药品图片）、批次库存与效期预警、用药计划与打卡、到点提醒、依从性统计。作为飞牛微应用运行，直接使用飞牛账号身份，不需要单独端口或密码。数据全部保存在本机。
+source                     = thirdparty
+platform                   = x86
+maintainer                 = uncle13
+distributor                = medcare-lite
+os_min_version             = 1.0.0
+ctl_stop                   = true
+desktop_uidir              = ui
+desktop_applaunchname      = medcare-lite.Application
+micro_app                  = true
+checkport                  = false
+disable_authorization_path = false
+changelog                  = """
+0.8.0：药品拍照识别 —— 上传药盒照片后本地 OCR（rapidocr）自动提取名称、规格、制药厂、每包装含量与有效期并填表，只填空字段、结果需人工核对。新增处方（按处方生成用药计划、作废、疗程到期自动收尾并推送通知）。界面改为顶部导航 + 墨绿配色。药品支持制药厂与图片、批次与流水可编辑删除、统计页新增 365 天用药热力图。
+0.4.0：改为飞牛微应用（micro_app）模式 —— 只监听 Unix Socket，不再占用 TCP 端口，安装时不再询问端口；桌面入口改为 iframe，身份直接使用飞牛账号，无需应用自己的登录页。新增药品「制药厂」与「药品图片」。
+0.3.0：药品支持制药厂与图片。
+0.2.0：接入飞牛统一网关，从桌面点开免登录。
+0.1.x：首个版本。
+"""

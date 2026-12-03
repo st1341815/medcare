@@ -1,0 +1,21 @@
+[
+  {
+    "stepTitle": "卸载 用药管理",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "应用即将卸载。用药数据（数据库、备份）默认保留在数据目录，卸载后仍可手动找回；如需彻底清除，请选择删除。"
+      },
+      {
+        "type": "radio",
+        "field": "wizard_delete_data",
+        "label": "是否删除用户数据",
+        "initValue": "false",
+        "options": [
+          { "label": "保留用户数据（推荐）", "value": "false" },
+          { "label": "删除用户数据（数据库与备份）", "value": "true" }
+        ]
+      }
+    ]
+  }
+]

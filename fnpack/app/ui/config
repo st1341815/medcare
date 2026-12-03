@@ -1,0 +1,16 @@
+{
+    ".url": {
+        "medcare-lite.Application": {
+            "title": "用药管理",
+            "icon": "images/icon_{0}.png",
+            "type": "iframe",
+            "protocol": "",
+            "gatewayPrefix": "/app/medcare-lite",
+            "gatewaySocket": "medcare-lite.sock",
+            "url": "/app/medcare-lite",
+            "allUsers": true,
+            "width": 1100,
+            "height": 820
+        }
+    }
+}

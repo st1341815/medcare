@@ -1,0 +1,47 @@
+#!/bin/bash
+# 安装回调：解压随包分发的 OCR 运行时依赖。
+#
+# rapidocr + onnxruntime + opencv + numpy + 模型解压后约 370MB，压缩后约 140MB。
+# 打包在 fpk 里而不是让用户 pip install，是为了装完就能用拍照识别、且不依赖外网。
+# 升级时若已解压过则跳过，不重复占用时间。
+
+set -u
+
+APP_NAME="medcare-lite"
+DEST="${TRIM_APPDEST:-/var/apps/${APP_NAME}/target}"
+VAR="${TRIM_PKGVAR:-/var/apps/${APP_NAME}/var}"
+RUN_USER="${TRIM_RUN_USERNAME:-${APP_NAME}}"
+LOG_DIR="${VAR}/logs"
+LOG="${LOG_DIR}/install.log"
+
+mkdir -p "${LOG_DIR}" 2>/dev/null || true
+
+# 数据目录放共享区（卸载不清），这里以 root 建好并交给应用用户
+VOL_ROOT="$(dirname "$(dirname "${VAR}")")"
+DATA_DIR="${VOL_ROOT}/@appshare/${APP_NAME}/data"
+mkdir -p "${DATA_DIR}" 2>/dev/null || true
+chown -R "${RUN_USER}:${RUN_USER}" "${VOL_ROOT}/@appshare/${APP_NAME}" 2>/dev/null || true
+echo "$(date '+%F %T') 数据目录就绪: ${DATA_DIR}" >> "${LOG}" 2>/dev/null
+
+TARBALL="${DEST}/ocr-runtime.tar.gz"
+LIB="${VAR}/pylibs"
+
+if [ ! -f "${TARBALL}" ]; then
+    echo "$(date '+%F %T') 未找到 ${TARBALL}，跳过（拍照识别将不可用）" >> "${LOG}" 2>/dev/null
+    exit 0
+fi
+
+if [ -d "${LIB}/rapidocr" ]; then
+    echo "$(date '+%F %T') OCR 运行时已存在，跳过解压" >> "${LOG}" 2>/dev/null
+    exit 0
+fi
+
+mkdir -p "${LIB}" 2>/dev/null || true
+if tar xzf "${TARBALL}" -C "${LIB}" >> "${LOG}" 2>&1; then
+    # 安装脚本可能以 root 运行，必须把属主交还给应用用户，否则运行时读不了
+    chown -R "${RUN_USER}:${RUN_USER}" "${LIB}" 2>/dev/null || true
+    echo "$(date '+%F %T') OCR 运行时解压完成 -> ${LIB}" >> "${LOG}" 2>/dev/null
+else
+    echo "$(date '+%F %T') OCR 运行时解压失败（拍照识别不可用，其余功能正常）" >> "${LOG}" 2>/dev/null
+fi
+exit 0
