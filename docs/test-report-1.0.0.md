@@ -177,7 +177,7 @@
 | 脚本 | 用途 |
 |---|---|
 | `scripts/seed-stress.mjs` | 生成 100 药品 + 50 处方 |
-| `/tmp/perf.mjs` | 接口性能采样 |
-| `/tmp/func.mjs` | 33 项功能验证 |
+| `scripts/perf.mjs` | 接口性能采样 |
+| `scripts/func-test.mjs` | 33 项功能验证 |
 
 测试数据与截图保留在本地临时目录，可随时复现。
