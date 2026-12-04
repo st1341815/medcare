@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#101413</color>
+    <color name="card">#191F1C</color>
+    <color name="ink">#E6EBE8</color>
+    <color name="green">#5AA88C</color>
+    <color name="green_press">#4A8F76</color>
+    <color name="muted">#8B968F</color>
+    <color name="line">#2A322D</color>
+    <color name="amber">#D9A441</color>
+    <color name="danger">#E5766B</color>
+    <color name="chip_bg">#2A2418</color>
+    <color name="chip_line">#453B22</color>
+    <color name="ghost_bg">#232A26</color>
+    <color name="ghost_text">#A8B2AC</color>
+    <color name="bar_off">#2C3430</color>
+    <color name="on_green">#0E1512</color>
+    <color name="hint">#6C7671</color>
+</resources>

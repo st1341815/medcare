@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">用药打卡</string>
+    <string name="login_title">用药打卡</string>
+    <string name="login_sub">填写服务端地址与 API Key 后连接</string>
+    <string name="hint_server">如 https://你的域名:8443</string>
+    <string name="hint_key">API Key</string>
+    <string name="btn_connect">连接</string>
+    <string name="btn_refresh">刷新</string>
+    <string name="btn_exit">退出</string>
+    <string name="btn_take">吃了</string>
+    <string name="btn_undo">撤销</string>
+    <string name="btn_stats">统计</string>
+    <string name="btn_back">返回</string>
+    <string name="stats_title">用药统计</string>
+    <string name="btn_makeup">补记</string>
+    <string name="done_header">今天已完成</string>
+    <string name="missed_header">前几天的空档</string>
+    <string name="loading">加载中…</string>
+    <string name="widget_desc">显示今天待打卡的用药，点一下即可登记</string>
+</resources>

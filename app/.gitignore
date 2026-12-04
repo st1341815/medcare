@@ -1,0 +1,9 @@
+# 构建产物
+/build/
+*.apk
+*.idsig
+
+# 签名材料：绝不入库
+*.jks
+*.keystore
+keystore.pass
