@@ -22,14 +22,29 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # 不用 android-actions/setup-android：它内部会执行 `sdkmanager tools`，
+      # 而新版 SDK 已经删掉 tools 包，会以 exit 1 失败。
+      # ubuntu-latest 自带 Android SDK，直接用它预装的 sdkmanager 装组件。
       - name: 安装 Android SDK 组件
-        uses: android-actions/setup-android@v3
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager || true)"
+          fi
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "找不到 sdkmanager" >&2
+            exit 1
+          fi
+          echo "使用 $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
 
       - name: 确认构建工具就位
         run: |
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" > /dev/null
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          echo "SDK: $ANDROID_SDK_ROOT"
           ls "$ANDROID_SDK_ROOT/build-tools"
+          ls "$ANDROID_SDK_ROOT/platforms"
 
       # 签名密钥放 Secrets，不出现在仓库里。
       # 没有配置时退化成临时签名：能验证代码能编过，但装不到已有 App 上（签名不同）。
