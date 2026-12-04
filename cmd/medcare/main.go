@@ -285,17 +285,39 @@ func run() error {
 		slog.Info("收到退出信号，开始优雅关闭", "signal", sig.String())
 	}
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	if gwSrv != nil {
-		_ = gwSrv.Shutdown(shutdownCtx)
-		if gwSocket != "" {
-			_ = os.Remove(gwSocket)
+
+	// 关闭流程整体限时，超时直接硬退出。
+	//
+	// 为什么必须兜底：gwSrv.Shutdown 结束后会走到 defer 里的 d.Close()，
+	// 而 sql.DB.Close 要等所有连接归还。只要有一个后台 goroutine（比如
+	// 提醒任务）还捏着连接，Close 就会一直等下去 —— 进程既没退出，
+	// socket 又已经被删。飞牛应用中心看到 pid 还在就不重启，
+	// 表现就是「应用无法启动」，且日志里只有 not ready within 10s。
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if gwSrv != nil {
+			_ = gwSrv.Shutdown(shutdownCtx)
+			if gwSocket != "" {
+				_ = os.Remove(gwSocket)
+			}
 		}
+		if srv != nil {
+			_ = srv.Shutdown(shutdownCtx)
+		}
+	}()
+
+	select {
+	case <-done:
+		slog.Info("优雅关闭完成")
+	case <-time.After(12 * time.Second):
+		slog.Warn("优雅关闭超时，强制退出")
 	}
-	if srv != nil {
-		return srv.Shutdown(shutdownCtx)
-	}
+	// 刻意不走 defer d.Close()：在这里等数据库连接归还可能永久阻塞，
+	// 交给操作系统回收更可靠。
+	os.Exit(0)
 	return nil
 }
 

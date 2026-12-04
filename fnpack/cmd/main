@@ -76,8 +76,18 @@ wait_ready() {
 
 do_start() {
     if process_alive; then
-        wait_ready 10
-        return $?
+        if probe_ready; then
+            return 0
+        fi
+        # 进程还在、socket 却没了：上一次关闭卡在数据库连接归还上，
+        # 留下一个僵而不死的进程。只 wait_ready 会白等 10 秒再报
+        # 「启动超时」，必须把它清掉重来。
+        log_msg "进程存活但 socket 缺失，判定为僵死，强制重启"
+        do_stop
+        if process_alive; then
+            log_msg "强制结束失败，pid 仍在"
+            return 1
+        fi
     fi
     rm -f "${PID_FILE}"
     mkdir -p "${VAR}/backups" "${LOG_DIR}"
