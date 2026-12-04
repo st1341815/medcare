@@ -1,5 +1,5 @@
 appname                    = medcare-lite
-version                     = 1.0.4
+version                     = 1.0.5
 display_name                = 用药管理
 desc                       = 单人自托管的用药管理：药品档案（含制药厂与药品图片）、批次库存与效期预警、用药计划与打卡、到点提醒、依从性统计。作为飞牛微应用运行，直接使用飞牛账号身份，不需要单独端口或密码。数据全部保存在本机。
 source                     = thirdparty
@@ -14,6 +14,7 @@ micro_app                  = true
 checkport                  = false
 disable_authorization_path = false
 changelog                  = """
+1.0.5：修复对象存储（S3）写入失败——minio-go 默认对 PutObject 使用 AWS 分块签名（STREAMING-AWS4-HMAC-SHA256-PAYLOAD），部分自建 S3 实现（如 oneoss）不支持，报 "chunk signature mismatch"。改为普通 PUT + UNSIGNED-PAYLOAD，兼容性更好；测试连接与备份上传两处都已修正。
 1.0.4：修复关闭时可能卡死——优雅关闭整体限时 12 秒，超时强制退出；此前会卡在 sql.DB.Close 等待后台连接归还，进程僵而不死、socket 已被删除，飞牛应用中心看到 pid 还在就不重启，表现是「无法启动」。启动脚本同时增加兜底：检测到进程存活但 socket 缺失时判定为僵死，自动清理并重启。
 1.0.3：App 接入密钥记录客户端情况——设置页显示每把密钥的接入次数、首次/最近接入时间、客户端机型与 IP，支持「查看」完整密钥（加密存储、可随时再复制）、「改名」区分设备；校验时记录访问信息失败不影响打卡。schema v6 自动迁移。
 1.0.2：操作日志独立成页并进入顶部主菜单——支持按类型/动作/时间筛选、关键词搜索、分页，日志内容中文化（实体与动作都翻译成中文，并回查药名/计划/处方等拼成可读摘要），新增「清空日志」（需手打确认词）。设置页不再展示日志。

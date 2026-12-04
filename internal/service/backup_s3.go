@@ -211,6 +211,11 @@ func (b *Backup) S3Test(ctx context.Context) (string, error) {
 	body := strings.NewReader("medcare-probe")
 	if _, err := mc.PutObject(tctx, cfg.Bucket, probe, body, int64(body.Len()), minio.PutObjectOptions{
 		ContentType: "text/plain",
+		// 关掉 AWS 分块签名（STREAMING-AWS4-HMAC-SHA256-PAYLOAD）。
+		// minio-go 默认对已知长度的 PutObject 走分块签名，而部分自建 S3
+		// 实现（如 oneoss）不支持，会报 "chunk signature mismatch"。
+		// 关掉后走普通 PUT + UNSIGNED-PAYLOAD，兼容性更好。
+		DisableContentSha256: true,
 	}); err != nil {
 		return "", fmt.Errorf("写入测试失败: %w", err)
 	}
@@ -247,6 +252,8 @@ func (b *Backup) UploadToS3(ctx context.Context, name string) (string, error) {
 	key := cfg.Prefix + name
 	_, err = mc.FPutObject(uctx, cfg.Bucket, key, local, minio.PutObjectOptions{
 		ContentType: "application/octet-stream",
+		// 与 S3Test 同理：避免分块签名，兼容 oneoss 这类自建实现。
+		DisableContentSha256: true,
 	})
 	if err != nil {
 		return "", fmt.Errorf("上传失败: %w", err)
