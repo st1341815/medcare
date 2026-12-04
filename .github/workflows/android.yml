@@ -66,12 +66,22 @@ jobs:
           chmod 600 app/medcare-release.jks app/keystore.pass
 
       - name: 构建 APK
+        id: build
         env:
           ANDROID_SDK_ROOT: ${{ env.ANDROID_SDK_ROOT }}
         run: |
           cd app
           chmod +x build.sh
-          ./build.sh
+          # tag 触发时用 tag 名当版本号（v1.0.3 → 1.0.3）；
+          # 手动触发没有 tag，用短 SHA 标记，避免误以为是正式版本
+          REF="${{ github.ref_name }}"
+          case "$REF" in
+            v*) VN="${REF#v}" ;;
+            *)  VN="0.0.0-${GITHUB_SHA:0:7}" ;;
+          esac
+          echo "构建版本：$VN（code ${GITHUB_RUN_NUMBER}）"
+          echo "vn=$VN" >> "$GITHUB_OUTPUT"
+          VERSION_NAME="$VN" VERSION_CODE="${{ github.run_number }}" ./build.sh
 
       - name: 记录产物信息
         id: info
@@ -85,12 +95,13 @@ jobs:
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "- 大小：$((SIZE / 1024)) KB" >> "$GITHUB_STEP_SUMMARY"
           echo "- MD5：\`$MD5\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 版本：${{ steps.build.outputs.vn }}（code ${{ github.run_number }}）" >> "$GITHUB_STEP_SUMMARY"
           echo "- 签名：${{ steps.ks.outputs.has == 'true' && '正式密钥（可覆盖升级）' || '临时密钥（仅验证构建）' }}" >> "$GITHUB_STEP_SUMMARY"
 
       - name: 上传为构建产物
         uses: actions/upload-artifact@v4
         with:
-          name: medcare-apk-${{ github.ref_name }}
+          name: medcare-apk-${{ steps.build.outputs.vn }}
           path: app/medcare.apk
           retention-days: 30
 

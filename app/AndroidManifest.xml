@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- versionCode / versionName 不写在这里：由 build.sh 通过 aapt2 link 注入，
+     这样打 tag 时版本号自动等于 tag（v1.0.4 → 1.0.4）。 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="cn.techfunway.medcare"
-    android:versionCode="1"
-    android:versionName="1.0.0">
+    package="cn.techfunway.medcare">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
 

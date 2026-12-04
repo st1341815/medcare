@@ -35,6 +35,15 @@ OUT=build
 KS=medcare-release.jks
 KSPASS_FILE=keystore.pass
 
+# 版本号优先用环境变量（CI 打 tag 时注入），否则回落到 git tag，再否则 1.0.0
+if [ -z "${VERSION_NAME:-}" ]; then
+    VERSION_NAME=$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || true)
+    [ -n "$VERSION_NAME" ] || VERSION_NAME="1.0.0"
+fi
+VERSION_NAME="${VERSION_NAME#v}"
+# versionCode 必须是单调递增的正整数，缺省用当天日期
+VERSION_CODE="${VERSION_CODE:-$(date +%y%m%d)}"
+
 cd "$(dirname "$0")"
 
 rm -rf "$OUT"
@@ -43,7 +52,7 @@ mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex"
 echo "[1/7] 编译资源"
 "${BT}aapt2" compile --dir res -o "$OUT/res.zip"
 
-echo "[2/7] 链接资源与清单"
+echo "[2/7] 链接资源与清单（版本 $VERSION_NAME / code $VERSION_CODE）"
 "${BT}aapt2" link \
     -o "$OUT/base.apk" \
     -I "$PLATFORM" \
@@ -51,6 +60,8 @@ echo "[2/7] 链接资源与清单"
     --java "$OUT/gen" \
     --min-sdk-version 24 \
     --target-sdk-version 34 \
+    --version-code "$VERSION_CODE" \
+    --version-name "$VERSION_NAME" \
     --auto-add-overlay \
     "$OUT/res.zip"
 
