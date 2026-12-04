@@ -35,14 +35,20 @@ const BODY = `新增操作日志与安卓客户端接入。
 
 | 文件 | 架构 |
 |---|---|
-| \`medcare-lite_1.0.0_x86.fpk\` | Intel / AMD |
-| \`medcare-lite_1.0.0_arm64.fpk\` | ARM64 |
+| \`medcare-lite_1.0.3_x86.fpk\` | Intel / AMD（x86_64） |
 
 **数据位置**：\`/vol1/@appshare/medcare-lite/data/\` —— 卸载应用不会丢数据。
 
+### 安卓客户端
+
+下载 \`medcare-android-1.0.3.apk\` 直接安装（首次需允许「安装未知来源应用」）。
+
+首次打开填写两项：服务端地址（如 \`https://你的域名:8443\`）、API Key。
+API Key 在**应用 → 设置 → App 接入 → 生成密钥**里创建，之后可随时查看或撤销。
+
 ## 技术
 
-Go 1.25 + SQLite（纯 Go，无 CGO）+ Vue 3.5。单二进制，交叉编译产出双架构。`
+Go 1.27 + SQLite（纯 Go，无 CGO）+ Vue 3.5。单二进制，交叉编译产出双架构。`
 
 async function ghJSON(path, method, body) {
   const res = await fetch(API + path, {
@@ -65,6 +71,11 @@ let release
 try {
   release = await ghJSON(`/repos/${OWNER}/${REPO}/releases/tags/${TAG}`)
   console.log('复用已有 Release:', release.id)
+  // 说明文案可能已更新（比如补了 APK），复用时要同步过去
+  release = await ghJSON(`/repos/${OWNER}/${REPO}/releases/${release.id}`, 'PATCH', {
+    name: 'MedCare 1.0.3',
+    body: BODY,
+  })
 } catch {
   release = await ghJSON(`/repos/${OWNER}/${REPO}/releases`, 'POST', {
     tag_name: TAG,
@@ -111,6 +122,7 @@ async function upload(file, name) {
 
 const files = [
   ['release/1.0.3/medcare-lite_1.0.3_x86.fpk', 'medcare-lite_1.0.3_x86.fpk'],
+  ['release/1.0.3/medcare-android-1.0.3.apk', 'medcare-android-1.0.3.apk'],
 ]
 
 console.log('开始上传安装包…')
