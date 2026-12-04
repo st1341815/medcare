@@ -57,6 +57,23 @@ aapt2 compile → aapt2 link → javac → d8 → zip → zipalign → apksigner
 
 **升级 App 必须用同一个签名密钥**，丢了只能卸载重装。请把这两个文件备份到安全的地方。
 
+## CI 自动构建
+
+打 tag（`v*`）时 GitHub Actions 会自动构建 APK，产物同时进入 Release 与 Artifact。
+
+签名密钥通过仓库 Secrets 提供：
+
+| Secret | 内容 |
+|---|---|
+| `KEYSTORE_BASE64` | `base64 -w0 medcare-release.jks` 的输出 |
+| `KEYSTORE_PASSWORD` | `keystore.pass` 的内容 |
+
+设置路径：**Settings → Secrets and variables → Actions → New repository secret**。
+
+没配这两个 Secret 时，CI 会用临时密钥签名——**只能验证代码能编过，装不到已发布的 App 上**，产物只进 Artifact 不进 Release。
+
+也可以在 Actions 页面手动触发（`workflow_dispatch`）。
+
 ## 为什么不用 Gradle
 
 - 构建 3 秒完成，零网络依赖（不需要下载 Gradle、AndroidX、Kotlin 插件）

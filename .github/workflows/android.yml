@@ -1,0 +1,89 @@
+name: Build Android APK
+
+# 打 tag 时自动构建 APK 并挂到 Release；也可以在 Actions 页面手动触发。
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write        # 上传 Release 资产需要
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 安装 Android SDK 组件
+        uses: android-actions/setup-android@v3
+
+      - name: 确认构建工具就位
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" > /dev/null
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          ls "$ANDROID_SDK_ROOT/build-tools"
+
+      # 签名密钥放 Secrets，不出现在仓库里。
+      # 没有配置时退化成临时签名：能验证代码能编过，但装不到已有 App 上（签名不同）。
+      - name: 探测签名密钥
+        id: ks
+        run: |
+          if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+            echo "has=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::未配置 KEYSTORE_BASE64，本次使用临时签名，产物无法覆盖安装已发布版本"
+          fi
+
+      - name: 还原签名密钥
+        if: steps.ks.outputs.has == 'true'
+        run: |
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > app/medcare-release.jks
+          printf '%s' "${{ secrets.KEYSTORE_PASSWORD }}" > app/keystore.pass
+          chmod 600 app/medcare-release.jks app/keystore.pass
+
+      - name: 构建 APK
+        env:
+          ANDROID_SDK_ROOT: ${{ env.ANDROID_SDK_ROOT }}
+        run: |
+          cd app
+          chmod +x build.sh
+          ./build.sh
+
+      - name: 记录产物信息
+        id: info
+        run: |
+          APK=app/medcare.apk
+          SIZE=$(stat -c%s "$APK")
+          MD5=$(md5sum "$APK" | cut -d' ' -f1)
+          echo "size=$SIZE" >> "$GITHUB_OUTPUT"
+          echo "md5=$MD5" >> "$GITHUB_OUTPUT"
+          echo "### APK 构建结果" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 大小：$((SIZE / 1024)) KB" >> "$GITHUB_STEP_SUMMARY"
+          echo "- MD5：\`$MD5\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 签名：${{ steps.ks.outputs.has == 'true' && '正式密钥（可覆盖升级）' || '临时密钥（仅验证构建）' }}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 上传为构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: medcare-apk-${{ github.ref_name }}
+          path: app/medcare.apk
+          retention-days: 30
+
+      - name: 附到 Release
+        if: steps.ks.outputs.has == 'true' && startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: app/medcare.apk
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
