@@ -105,11 +105,15 @@ jobs:
           path: app/medcare.apk
           retention-days: 30
 
+      - name: 按版本号重命名
+        if: steps.ks.outputs.has == 'true' && startsWith(github.ref, 'refs/tags/')
+        run: cp app/medcare.apk "app/medcare-android-${{ steps.build.outputs.vn }}.apk"
+
       - name: 附到 Release
         if: steps.ks.outputs.has == 'true' && startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: app/medcare.apk
+          files: app/medcare-android-${{ steps.build.outputs.vn }}.apk
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

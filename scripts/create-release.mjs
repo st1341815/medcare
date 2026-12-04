@@ -5,7 +5,7 @@ import { createReadStream } from 'node:fs'
 
 const OWNER = 'st1341815'
 const REPO = 'medcare'
-const TAG = 'v1.0.3'
+const TAG = 'v1.0.4'
 const TOKEN = process.env.GH_TOKEN
 const API = 'https://api.github.com'
 
@@ -14,9 +14,14 @@ if (!TOKEN) {
   process.exit(1)
 }
 
-const BODY = `新增操作日志与安卓客户端接入。
+const BODY = `修复系统服务重启后应用可能无法启动的问题。
 
-## 功能
+## 本次修复
+
+- **关闭卡死**：优雅关闭整体限时 12 秒，超时强制退出。此前关闭流程会卡在 \`sql.DB.Close\` 等待后台连接归还，进程僵而不死、socket 却已被删除；飞牛应用中心看到 pid 还在就不重启，只报 \`not ready within 10s\`，界面上表现为「应用无法启动」
+- **启动兜底**：启动脚本检测到「进程存活但 socket 缺失」时判定为僵死，自动清理并重启
+
+## 完整功能
 
 - **药品与库存**：批次管理、入库按盒换算、出库/调整/盘点、流水、效期与低库存告警、归档可恢复
 - **处方与计划**：一张处方含多种药，保存即生成计划与待办；只有新增与作废；疗程到期自动收尾并推送；支持引用历史处方快速开方
@@ -73,13 +78,13 @@ try {
   console.log('复用已有 Release:', release.id)
   // 说明文案可能已更新（比如补了 APK），复用时要同步过去
   release = await ghJSON(`/repos/${OWNER}/${REPO}/releases/${release.id}`, 'PATCH', {
-    name: 'MedCare 1.0.3',
+    name: 'MedCare 1.0.4',
     body: BODY,
   })
 } catch {
   release = await ghJSON(`/repos/${OWNER}/${REPO}/releases`, 'POST', {
     tag_name: TAG,
-    name: 'MedCare 1.0.3',
+    name: 'MedCare 1.0.4',
     body: BODY,
     draft: false,
     prerelease: false,
@@ -121,8 +126,7 @@ async function upload(file, name) {
 }
 
 const files = [
-  ['release/1.0.3/medcare-lite_1.0.3_x86.fpk', 'medcare-lite_1.0.3_x86.fpk'],
-  ['release/1.0.3/medcare-android-1.0.3.apk', 'medcare-android-1.0.3.apk'],
+  ['release/1.0.4/medcare-lite_1.0.4_x86.fpk', 'medcare-lite_1.0.4_x86.fpk'],
 ]
 
 console.log('开始上传安装包…')
