@@ -311,3 +311,29 @@ type OperationLog struct {
 	DetailJSON string
 	CreatedAt  time.Time
 }
+
+// AppKey 是安卓客户端的接入密钥。
+//
+// 明文用 AES-GCM 加密存在 KeyEnc 里（供设置页「查看」），
+// 校验只用 KeyHash 比对 —— 任何时候都不会拿明文去和库里的值比。
+type AppKey struct {
+	ID       int64
+	Name     string
+	KeyHash  string
+	KeyEnc   string
+	Prefix   string
+	CreatedAt time.Time
+	// FirstUsedAt 首次使用时间；从未用过为 nil
+	FirstUsedAt *time.Time
+	LastUsedAt  *time.Time
+	// AccessCount 累计校验成功次数
+	AccessCount int
+	// LastIP / LastUA / LastClient 最近一次接入的客户端信息
+	LastIP     string
+	LastUA     string
+	LastClient string
+	RevokedAt  *time.Time
+}
+
+// Revoked 表示该密钥已被撤销。
+func (k AppKey) Revoked() bool { return k.RevokedAt != nil }

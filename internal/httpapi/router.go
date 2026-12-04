@@ -43,6 +43,7 @@ type Deps struct {
 	OCR            *ocr.Engine
 	System         *service.System
 	Signer         *auth.Signer
+	AppKeys        *store.AppKeyStore
 }
 
 // Server 持有依赖与进程内状态（登录限流）。
@@ -149,9 +150,20 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /api/stats/breakdown", s.requireAuth(s.handleStatsBreakdown))
 	mux.HandleFunc("GET /api/stats/stock", s.requireAuth(s.handleStatsStock))
 	mux.HandleFunc("GET /api/logs", s.requireAuth(s.handleListLogs))
+	mux.HandleFunc("GET /api/logs/facets", s.requireAuth(s.handleLogFacets))
+	mux.HandleFunc("POST /api/logs/clear", s.requireAuth(s.handleClearLogs))
 
 	// 系统维护
 	mux.HandleFunc("POST /api/system/reset", s.requireAuth(s.handleResetSystem))
+
+	// App 接入密钥（安卓客户端用它换 token）
+	mux.HandleFunc("GET /api/app-keys", s.requireAuth(s.handleListAppKeys))
+	mux.HandleFunc("POST /api/app-keys", s.requireAuth(s.handleCreateAppKey))
+	mux.HandleFunc("GET /api/app-keys/{id}/reveal", s.requireAuth(s.handleRevealAppKey))
+	mux.HandleFunc("PUT /api/app-keys/{id}", s.requireAuth(s.handleRenameAppKey))
+	mux.HandleFunc("DELETE /api/app-keys/{id}", s.requireAuth(s.handleRevokeAppKey))
+	// verify 不要求登录：它本身就是「用密钥证明身份」，靠限流防爆破
+	mux.HandleFunc("POST /api/app-keys/verify", s.handleVerifyAppKey)
 
 	// 备份
 	mux.HandleFunc("GET /api/backups", s.requireAuth(s.handleListBackups))

@@ -68,6 +68,7 @@ const nav = [
   { name: 'prescriptions', to: '/prescriptions', label: '处方', badge: false },
   { name: 'medicines', to: '/medicines', label: '药品', badge: false },
   { name: 'stats', to: '/stats', label: '统计', badge: false },
+  { name: 'logs', to: '/logs', label: '日志', badge: false },
   { name: 'channels', to: '/channels', label: '通知', badge: false },
   { name: 'inbox', to: '/inbox', label: '消息', badge: true },
   { name: 'settings', to: '/settings', label: '设置', badge: false },

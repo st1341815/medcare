@@ -18,8 +18,25 @@ import (
 // DeriveKey 把任意口令派生成 32 字节 AES-256 密钥。
 // 加固定前缀做域分离：会话签名和渠道加密即使同源也不会互相影响。
 func DeriveKey(secret string) []byte {
-	sum := sha256.Sum256([]byte("medcare-channel:" + secret))
+	return DeriveKeyFor("medcare-channel", secret)
+}
+
+// DeriveKeyFor 按用途派生密钥。
+//
+// 同一个 session_key 派生出的不同用途密钥互不通用：拿到渠道配置的密文
+// 也没法用它去解 App 接入密钥。加新用途时给它一个新 scope 就行。
+func DeriveKeyFor(scope, secret string) []byte {
+	sum := sha256.Sum256([]byte(scope + ":" + secret))
 	return sum[:]
+}
+
+// AppKeyKey 是 App 接入密钥「可查看」功能的加密密钥。
+//
+// 为什么 App 密钥要可解密：设置页需要能再次显示完整密钥（用户换手机、
+// 重装 App 时不必重新生成）。为了不让数据库本身泄露可用密钥，
+// 库里存的是 AES-GCM 密文，密钥从 session_key 派生。
+func AppKeyKey(secret string) []byte {
+	return DeriveKeyFor("medcare-appkey", secret)
 }
 
 // Encrypt 返回 base64(nonce || ciphertext)。

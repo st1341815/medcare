@@ -222,3 +222,38 @@ export interface ListResponse<T> {
   items: T[]
   total: number
 }
+
+/** App 接入密钥（安卓客户端用）。明文加密存在服务端，可再次查看。 */
+export interface AppKeyItem {
+  id: number
+  name: string
+  prefix: string
+  created_at: string
+  /** 首次接入时间；从未使用为空 */
+  first_used_at: string
+  /** 最近接入时间 */
+  last_used_at: string
+  /** 累计接入次数 */
+  access_count: number
+  last_ip: string
+  last_ua: string
+  /** 客户端自报的设备名，如「Pixel 7 · Android 14」 */
+  last_client: string
+  /** false 表示旧版密钥，没存可查看的副本 */
+  has_plain: boolean
+  revoked: boolean
+  revoked_at: string
+}
+
+/** 操作日志。summary 由后端把 entity_id 翻译成中文描述后回传。 */
+export interface OpLogItem {
+  id: number
+  entity: string
+  entity_label: string
+  entity_id: number
+  action: string
+  action_label: string
+  summary: string
+  detail: string
+  created_at: string
+}

@@ -20,7 +20,9 @@ var schemaSQL string
 //	    计划改剂量后历史事件不能跟着变）
 //	v3: medicine 增加 manufacturer（制药厂）与 image_path（药品图片）
 //	v4: 新增 prescription / prescription_item（处方），plan 增加 prescription_id
-const SchemaVersion = 4
+//	v5: 新增 app_key（安卓客户端接入密钥）
+//	v6: app_key 增加可解密明文与访问统计（客户端/IP/UA/次数/首末时间）
+const SchemaVersion = 6
 
 // Open 打开（必要时创建）数据库并完成迁移。
 //
@@ -103,6 +105,18 @@ func Migrate(d *sql.DB) error {
 			return err
 		}
 		current = 4
+	}
+	if current < 5 {
+		if err := migrateV5(d); err != nil {
+			return err
+		}
+		current = 5
+	}
+	if current < 6 {
+		if err := migrateV6(d); err != nil {
+			return err
+		}
+		current = 6
 	}
 
 	if current != SchemaVersion {
@@ -233,6 +247,76 @@ func migrateV4(d *sql.DB) error {
 	}
 	if _, err := tx.Exec(`INSERT INTO schema_version(version, applied_at) VALUES(4, datetime('now'))`); err != nil {
 		return fmt.Errorf("记录 v4 版本失败: %w", err)
+	}
+	return tx.Commit()
+}
+
+// migrateV5 引入 App 接入密钥表。
+//
+// 只建表 + 索引，不动既有数据；新表用 IF NOT EXISTS 保证幂等。
+func migrateV5(d *sql.DB) error {
+	tx, err := d.Begin()
+	if err != nil {
+		return fmt.Errorf("开启 v5 迁移事务失败: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	ddl := []string{
+		`CREATE TABLE IF NOT EXISTS app_key (
+			id           INTEGER PRIMARY KEY AUTOINCREMENT,
+			name         TEXT NOT NULL DEFAULT '',
+			key_hash     TEXT NOT NULL UNIQUE,
+			prefix       TEXT NOT NULL DEFAULT '',
+			created_at   TEXT NOT NULL,
+			last_used_at TEXT,
+			revoked_at   TEXT
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_appkey_hash ON app_key(key_hash)`,
+	}
+	for _, q := range ddl {
+		if _, err := tx.Exec(q); err != nil {
+			return fmt.Errorf("v5 迁移建表失败: %w", err)
+		}
+	}
+	if _, err := tx.Exec(`INSERT INTO schema_version(version, applied_at) VALUES(5, datetime('now'))`); err != nil {
+		return fmt.Errorf("记录 v5 版本失败: %w", err)
+	}
+	return tx.Commit()
+}
+
+// migrateV6 给 app_key 补「可查看的明文」与「访问统计」。
+//
+// 明文用 AES-GCM 加密存 key_enc，校验仍旧只比对 key_hash；
+// 加密密钥从 session_key 派生（见 secure.AppKeyKey）。
+// 幂等：列已存在时只补版本记录。
+func migrateV6(d *sql.DB) error {
+	tx, err := d.Begin()
+	if err != nil {
+		return fmt.Errorf("开启 v6 迁移事务失败: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	cols := []struct{ name, ddl string }{
+		{"key_enc", `ALTER TABLE app_key ADD COLUMN key_enc TEXT NOT NULL DEFAULT ''`},
+		{"first_used_at", `ALTER TABLE app_key ADD COLUMN first_used_at TEXT`},
+		{"access_count", `ALTER TABLE app_key ADD COLUMN access_count INTEGER NOT NULL DEFAULT 0`},
+		{"last_ip", `ALTER TABLE app_key ADD COLUMN last_ip TEXT NOT NULL DEFAULT ''`},
+		{"last_ua", `ALTER TABLE app_key ADD COLUMN last_ua TEXT NOT NULL DEFAULT ''`},
+		{"last_client", `ALTER TABLE app_key ADD COLUMN last_client TEXT NOT NULL DEFAULT ''`},
+	}
+	for _, c := range cols {
+		var n int
+		if err := tx.QueryRow(`SELECT count(*) FROM pragma_table_info('app_key') WHERE name = ?`, c.name).Scan(&n); err != nil {
+			return fmt.Errorf("检查 app_key.%s 失败: %w", c.name, err)
+		}
+		if n == 0 {
+			if _, err := tx.Exec(c.ddl); err != nil {
+				return fmt.Errorf("v6 迁移（加 %s）失败: %w", c.name, err)
+			}
+		}
+	}
+	if _, err := tx.Exec(`INSERT INTO schema_version(version, applied_at) VALUES(6, datetime('now'))`); err != nil {
+		return fmt.Errorf("记录 v6 版本失败: %w", err)
 	}
 	return tx.Commit()
 }

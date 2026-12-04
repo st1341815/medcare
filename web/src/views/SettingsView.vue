@@ -19,6 +19,53 @@
       </div>
     </AppCard>
 
+    <!-- App 接入 -->
+    <AppCard title="App 接入">
+      <template #action>
+        <AppButton size="sm" variant="soft" :loading="appKeyCreating" @click="createAppKey">
+          生成密钥
+        </AppButton>
+      </template>
+      <p class="hint" style="margin-top: 0">
+        安卓客户端「用药打卡」用这里的密钥登录。密钥加密保存在本机，随时可以点「查看」再复制。
+      </p>
+      <p v-if="appKeys.length === 0" class="hint">还没有生成过密钥</p>
+
+      <div v-for="k in appKeys" :key="k.id" class="appkey">
+        <div class="appkey-head">
+          <span class="appkey-name">{{ k.name }}</span>
+          <code class="appkey-prefix">{{ k.prefix }}…</code>
+        </div>
+
+        <dl class="appkey-facts">
+          <div>
+            <dt>客户端</dt>
+            <dd>{{ k.last_client || uaModel(k.last_ua) || '未接入' }}</dd>
+          </div>
+          <div>
+            <dt>IP</dt>
+            <dd class="mono">{{ k.last_ip || '—' }}</dd>
+          </div>
+          <div>
+            <dt>接入</dt>
+            <dd>{{ k.access_count }} 次</dd>
+          </div>
+          <div>
+            <dt>最近</dt>
+            <dd>{{ k.last_used_at ? shortTime(k.last_used_at) : '从未使用' }}</dd>
+          </div>
+        </dl>
+
+        <div class="appkey-ops">
+          <button type="button" :disabled="!k.has_plain" @click="revealKey(k)">
+            {{ k.has_plain ? '查看' : '不可查看' }}
+          </button>
+          <button type="button" @click="startRename(k)">改名</button>
+          <button type="button" class="danger" @click="revokeAppKey(k)">撤销</button>
+        </div>
+      </div>
+    </AppCard>
+
     <!-- 外观 -->
     <AppCard title="外观">
       <div class="line">
@@ -179,18 +226,6 @@
     </AppCard>
 
     <!-- 操作日志 -->
-    <AppCard title="最近操作">
-      <template #action>
-        <AppButton size="sm" variant="ghost" :loading="logLoading" @click="loadLogs">刷新</AppButton>
-      </template>
-      <p v-if="logs.length === 0" class="hint">暂无记录</p>
-      <div v-for="l in logs" :key="l.id" class="log">
-        <span class="log-action">{{ actionLabel(l.action) }}</span>
-        <span class="log-detail">{{ l.detail }}</span>
-        <span class="log-time">{{ shortTime(l.created_at) }}</span>
-      </div>
-    </AppCard>
-
     <!-- 关于 -->
     <AppCard title="关于">
       <div class="line">
@@ -255,8 +290,37 @@
     </AppModal>
 
     <!-- 改密码 -->
-    <AppModal v-model="pwdOpen" title="修改密码">
-      <AppInput v-model="pwd.old" label="原密码" type="password" />
+    <!-- 查看已有密钥 -->
+    <AppModal v-model="viewKeyOpen" title="查看密钥">
+      <p class="hint" style="margin-top: 0">这把密钥可以随时再查看，请勿外发。</p>
+      <code class="keybox">{{ viewKeyValue }}</code>
+      <template #footer>
+        <AppButton variant="ghost" @click="viewKeyOpen = false">关闭</AppButton>
+        <AppButton variant="primary" @click="copyViewKey">复制</AppButton>
+      </template>
+    </AppModal>
+
+    <!-- 给客户端改名 -->
+    <AppModal v-model="renameOpen" title="给客户端改名">
+      <p class="hint" style="margin-top: 0">改个名字方便区分设备，比如「爸爸的手机」。</p>
+      <AppInput v-model="renameName" label="名称" placeholder="安卓客户端" />
+      <template #footer>
+        <AppButton variant="ghost" @click="renameOpen = false">取消</AppButton>
+        <AppButton variant="primary" :loading="renameSaving" @click="doRename">保存</AppButton>
+      </template>
+    </AppModal>
+
+    <!-- 新密钥展示 -->
+    <AppModal v-model="newKeyOpen" title="密钥已生成">
+      <p class="hint" style="margin-top: 0">复制到手机 App 即可；以后随时可以在列表里点「查看」再复制。</p>
+      <code class="keybox">{{ newKeyValue }}</code>
+      <template #footer>
+        <AppButton variant="ghost" @click="newKeyOpen = false">关闭</AppButton>
+        <AppButton variant="primary" @click="copyKey">复制</AppButton>
+      </template>
+    </AppModal>
+
+    <AppModal v-model="pwdOpen" title="修改密码">      <AppInput v-model="pwd.old" label="原密码" type="password" />
       <AppInput v-model="pwd.next" label="新密码" type="password" hint="至少 6 位" />
       <AppInput v-model="pwd.confirm" label="确认新密码" type="password" />
       <p v-if="pwdError" class="err">{{ pwdError }}</p>
@@ -288,10 +352,10 @@ import AppCard from '../components/AppCard.vue'
 import LocationManager from '../components/LocationManager.vue'
 import AppInput from '../components/AppInput.vue'
 import AppModal from '../components/AppModal.vue'
-import { authApi, backupApi, backupS3Api, logApi, systemApi } from '../api/medcare'
+import { appKeyApi, authApi, backupApi, backupS3Api, systemApi } from '../api/medcare'
 import type { BackupSchedule, RemoteBackup, S3Config } from '../api/medcare'
 import { download } from '../api/request'
-import type { BackupFile } from '../api/types'
+import type { AppKeyItem, BackupFile } from '../api/types'
 import { auth } from '../stores/auth'
 import { appVersion, loadVersion } from '../stores/version'
 import { ui } from '../stores/ui'
@@ -312,6 +376,117 @@ const palettes = [
   { key: 'coral', label: '柔光珊瑚', color: '#c25a48' },
   { key: 'mono', label: '素简黑白', color: '#222222' },
 ]
+
+// App 接入密钥
+const appKeys = ref<AppKeyItem[]>([])
+const appKeyCreating = ref(false)
+const newKeyOpen = ref(false)
+const newKeyValue = ref('')
+
+async function loadAppKeys() {
+  try {
+    appKeys.value = (await appKeyApi.list()).items
+  } catch {
+    // 其它区块的失败不该拖垮整个设置页
+  }
+}
+
+async function createAppKey() {
+  appKeyCreating.value = true
+  try {
+    const r = await appKeyApi.create('安卓客户端')
+    newKeyValue.value = r.key
+    newKeyOpen.value = true
+    await loadAppKeys()
+  } catch (e) {
+    ui.toast(e instanceof Error ? e.message : '生成失败', 'error')
+  } finally {
+    appKeyCreating.value = false
+  }
+}
+
+async function revokeAppKey(k: AppKeyItem) {
+  if (!window.confirm(`撤销「${k.name}」的密钥？撤销后该设备立即失效。`)) return
+  try {
+    await appKeyApi.revoke(k.id)
+    ui.toast('已撤销', 'ok')
+    await loadAppKeys()
+  } catch (e) {
+    ui.toast(e instanceof Error ? e.message : '撤销失败', 'error')
+  }
+}
+
+async function copyKey() {
+  try {
+    await navigator.clipboard.writeText(newKeyValue.value)
+    ui.toast('已复制', 'ok')
+  } catch {
+    ui.toast('复制失败，请长按手动选择', 'error')
+  }
+}
+
+// 查看已有密钥
+const viewKeyOpen = ref(false)
+const viewKeyValue = ref('')
+
+async function revealKey(k: AppKeyItem) {
+  try {
+    const r = await appKeyApi.reveal(k.id)
+    viewKeyValue.value = r.key
+    viewKeyOpen.value = true
+  } catch (e) {
+    ui.toast(e instanceof Error ? e.message : '查看失败', 'error')
+  }
+}
+
+async function copyViewKey() {
+  try {
+    await navigator.clipboard.writeText(viewKeyValue.value)
+    ui.toast('已复制', 'ok')
+  } catch {
+    ui.toast('复制失败，请长按手动选择', 'error')
+  }
+}
+
+// 给客户端改名
+const renameOpen = ref(false)
+const renameSaving = ref(false)
+const renameId = ref(0)
+const renameName = ref('')
+
+function startRename(k: AppKeyItem) {
+  renameId.value = k.id
+  renameName.value = k.name
+  renameOpen.value = true
+}
+
+async function doRename() {
+  const name = renameName.value.trim()
+  if (!name) {
+    ui.toast('名称不能为空', 'error')
+    return
+  }
+  renameSaving.value = true
+  try {
+    await appKeyApi.rename(renameId.value, name)
+    ui.toast('已改名', 'ok')
+    renameOpen.value = false
+    await loadAppKeys()
+  } catch (e) {
+    ui.toast(e instanceof Error ? e.message : '改名失败', 'error')
+  } finally {
+    renameSaving.value = false
+  }
+}
+
+/** 从 User-Agent 里抠出机型，App 没自报设备名时兜底显示 */
+function uaModel(ua: string) {
+  if (!ua) return ''
+  const m = ua.match(/Android [^;]+;\s*([^;)]+?)\s*(?:Build\/|\))/)
+  if (m) return m[1].trim()
+  if (/iPhone/.test(ua)) return 'iPhone'
+  return ua.slice(0, 32)
+}
 
 // 改密码
 const pwdOpen = ref(false)
@@ -370,21 +545,7 @@ const resetting = ref(false)
 const resetError = ref('')
 
 // 日志
-const logs = ref<{ id: number; action: string; detail: string; created_at: string }[]>([])
-const logLoading = ref(false)
 
-const actionLabels: Record<string, string> = {
-  stock_in: '入库',
-  stock_out: '出库',
-  stock_adjust: '调整库存',
-  stocktake: '盘点',
-  complete: '打卡',
-  undo: '撤销',
-}
-
-function actionLabel(a: string) {
-  return actionLabels[a] ?? a
-}
 
 function humanSize(n: number) {
   if (n < 1024) return `${n} B`
@@ -474,22 +635,6 @@ async function doRestore() {
   }
 }
 
-async function loadLogs() {
-  logLoading.value = true
-  try {
-    const res = await logApi.list({ limit: 50 })
-    logs.value = res.items.map((l) => ({
-      id: l.id,
-      action: l.action,
-      detail: l.detail,
-      created_at: l.created_at,
-    }))
-  } catch (e) {
-    ui.toast(e instanceof Error ? e.message : '加载日志失败', 'error')
-  } finally {
-    logLoading.value = false
-  }
-}
 
 async function loadS3() {
   try {
@@ -650,7 +795,7 @@ async function logout() {
 }
 
 onMounted(async () => {
-  await Promise.all([loadBackups(), loadLogs(), loadVersion(), loadS3(), loadSched()])
+  await Promise.all([loadBackups(), loadVersion(), loadS3(), loadSched(), loadAppKeys()])
 })
 </script>
 
@@ -888,5 +1033,87 @@ h1 {
   background: var(--surface-2);
   font-weight: 700;
   color: var(--danger);
+}
+
+/* App 接入密钥 */
+.appkey {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.appkey:last-of-type {
+  border-bottom: none;
+}
+.appkey-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.appkey-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+.appkey-prefix {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: var(--muted);
+}
+.appkey-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  gap: 3px 14px;
+  margin: 7px 0 9px;
+}
+.appkey-facts > div {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+.appkey-facts dt {
+  font-size: 11px;
+  color: var(--muted);
+  flex: none;
+}
+.appkey-facts dd {
+  font-size: 11px;
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.appkey-facts .mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.appkey-ops {
+  display: flex;
+  gap: 14px;
+}
+.appkey-ops button {
+  border: none;
+  background: transparent;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 2px 0;
+  color: var(--accent, #2f6fa8);
+}
+.appkey-ops button:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+.appkey-ops button.danger {
+  color: var(--danger);
+}
+.keybox {
+  display: block;
+  margin: 8px 0 4px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  word-break: break-all;
+  user-select: all;
 }
 </style>

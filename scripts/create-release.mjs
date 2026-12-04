@@ -1,0 +1,130 @@
+// 创建 GitHub Release 并上传安装包。
+// 走 api.github.com 与 uploads.github.com（直连 github.com 的 git 传输不可用）。
+import { readFileSync, statSync } from 'node:fs'
+import { createReadStream } from 'node:fs'
+
+const OWNER = 'st1341815'
+const REPO = 'medcare'
+const TAG = 'v1.0.3'
+const TOKEN = process.env.GH_TOKEN
+const API = 'https://api.github.com'
+
+if (!TOKEN) {
+  console.error('缺少 GH_TOKEN')
+  process.exit(1)
+}
+
+const BODY = `新增操作日志与安卓客户端接入。
+
+## 功能
+
+- **药品与库存**：批次管理、入库按盒换算、出库/调整/盘点、流水、效期与低库存告警、归档可恢复
+- **处方与计划**：一张处方含多种药，保存即生成计划与待办；只有新增与作废；疗程到期自动收尾并推送；支持引用历史处方快速开方
+- **今日看板**：时段分组、逾期置顶、打卡/撤销/稍后/跳过
+- **统计**：完成率、按时率、连续天数、趋势与分布、365 天用药热力图
+- **操作日志**：独立页面进主菜单，按类型/动作/时间筛选、关键词搜索、分页；内容中文化（实体与动作译成中文，回查药名/计划时间/剂量拼成摘要）；支持清空（需手打确认词）
+- **安卓客户端**：原生 App（约 100KB，零第三方依赖）——今日打卡、撤销、补记、桌面小组件一点即打卡、7/14/30 天统计、深色模式
+- **App 接入密钥**：设置页生成/查看/改名/撤销；记录客户端机型、IP、接入次数与首末时间；明文 AES-256-GCM 加密存储可随时再查看，校验只比对哈希
+- **通知**：站内 / 邮件 / 钉钉 / 飞书 / Webhook / 短信（阿里云·腾讯云，自实现签名）/ Server 酱；合并投递、退避重试、过期提醒
+- **拍照识别**：药品包装与处方笺，本地 rapidocr（引擎随包分发，装完即用）
+- **备份**：本地快照、S3 兼容对象存储、每天定时备份与保留份数
+
+## 安装
+
+下载对应架构的 \`.fpk\`，在飞牛应用中心手动安装。
+
+| 文件 | 架构 |
+|---|---|
+| \`medcare-lite_1.0.0_x86.fpk\` | Intel / AMD |
+| \`medcare-lite_1.0.0_arm64.fpk\` | ARM64 |
+
+**数据位置**：\`/vol1/@appshare/medcare-lite/data/\` —— 卸载应用不会丢数据。
+
+## 技术
+
+Go 1.25 + SQLite（纯 Go，无 CGO）+ Vue 3.5。单二进制，交叉编译产出双架构。`
+
+async function ghJSON(path, method, body) {
+  const res = await fetch(API + path, {
+    method,
+    headers: {
+      Authorization: `token ${TOKEN}`,
+      Accept: 'application/vnd.github+json',
+      'Content-Type': 'application/json',
+      'User-Agent': 'medcare-release',
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  const text = await res.text()
+  if (!res.ok) throw new Error(`${method} ${path} → ${res.status} ${text.slice(0, 300)}`)
+  return text ? JSON.parse(text) : null
+}
+
+// 已有同名 release 就复用
+let release
+try {
+  release = await ghJSON(`/repos/${OWNER}/${REPO}/releases/tags/${TAG}`)
+  console.log('复用已有 Release:', release.id)
+} catch {
+  release = await ghJSON(`/repos/${OWNER}/${REPO}/releases`, 'POST', {
+    tag_name: TAG,
+    name: 'MedCare 1.0.3',
+    body: BODY,
+    draft: false,
+    prerelease: false,
+  })
+  console.log('✓ Release 已创建:', release.html_url)
+}
+
+// 上传资产（已存在则跳过）
+const existing = new Set((release.assets || []).map((a) => a.name))
+
+async function upload(file, name) {
+  if (existing.has(name)) {
+    console.log(`  跳过（已存在）: ${name}`)
+    return
+  }
+  const size = statSync(file).size
+  const stream = createReadStream(file)
+  // 用 undici 的 duplex 支持流式上传，避免把 146MB 全读进内存
+  const res = await fetch(
+    `https://uploads.github.com/repos/${OWNER}/${REPO}/releases/${release.id}/assets?name=${encodeURIComponent(name)}`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `token ${TOKEN}`,
+        Accept: 'application/vnd.github+json',
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': String(size),
+        'User-Agent': 'medcare-release',
+      },
+      body: stream,
+      duplex: 'half',
+    },
+  )
+  const text = await res.text()
+  if (!res.ok) throw new Error(`上传 ${name} 失败: ${res.status} ${text.slice(0, 300)}`)
+  const j = JSON.parse(text)
+  console.log(`  ✓ ${name} (${(size / 1048576).toFixed(0)}MB) 浏览器下载地址已就绪`)
+  return j.browser_download_url
+}
+
+const files = [
+  ['release/1.0.3/medcare-lite_1.0.3_x86.fpk', 'medcare-lite_1.0.3_x86.fpk'],
+]
+
+console.log('开始上传安装包…')
+for (const [file, name] of files) {
+  try {
+    await upload(file, name)
+  } catch (e) {
+    console.error('  ✗', e.message)
+  }
+}
+
+const final = await ghJSON(`/repos/${OWNER}/${REPO}/releases/tags/${TAG}`)
+console.log('\nRelease:', final.html_url)
+console.log('资产:')
+for (const a of final.assets || []) {
+  console.log(`  ${a.name}  ${(a.size / 1048576).toFixed(0)}MB  ${a.state}`)
+}

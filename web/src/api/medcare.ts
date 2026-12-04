@@ -1,5 +1,6 @@
 import { api, upload, withBase } from './request'
 import type {
+  AppKeyItem,
   BackupFile,
   CalendarDay,
   Channel,
@@ -10,6 +11,7 @@ import type {
   ListResponse,
   Location,
   Medicine,
+  OpLogItem,
   Plan,
   Prescription,
   StatsOverview,
@@ -416,15 +418,66 @@ export const systemApi = {
     }>('/api/system/reset', { confirm }),
 }
 
+// ── App 接入密钥 ─────────────────────────────────────
+// 安卓客户端拿这里的 key 去服务端换短期 token；明文只在生成时返回一次。
+export const appKeyApi = {
+  list: (includeRevoked = false) =>
+    api.get<{ ok: boolean; items: AppKeyItem[] }>(
+      `/api/app-keys${includeRevoked ? '?include_revoked=1' : ''}`,
+    ),
+  create: (name: string) =>
+    api.post<{
+      ok: boolean
+      id: number
+      name: string
+      prefix: string
+      /** 明文，只此一次 */
+      key: string
+      created_at: string
+      warning: string
+    }>('/api/app-keys', { name }),
+  /** 查看完整密钥（服务端解密后返回，会记一条操作日志） */
+  reveal: (id: number) => api.get<{ ok: boolean; key: string }>(`/api/app-keys/${id}/reveal`),
+  /** 重命名，用于区分不同设备 */
+  rename: (id: number, name: string) =>
+    api.put<{ ok: boolean; name: string }>(`/api/app-keys/${id}`, { name }),
+  revoke: (id: number) => api.del<{ ok: boolean; message: string }>(`/api/app-keys/${id}`),
+}
+
 export const logApi = {
-  list: (params: { entity?: string; action?: string; limit?: number } = {}) => {
+  /** 分页查询操作日志；from/to 用 RFC3339（UTC） */
+  list: (
+    params: {
+      entity?: string
+      action?: string
+      from?: string
+      to?: string
+      keyword?: string
+      limit?: number
+      offset?: number
+    } = {},
+  ) => {
     const q = new URLSearchParams()
     if (params.entity) q.set('entity', params.entity)
     if (params.action) q.set('action', params.action)
+    if (params.from) q.set('from', params.from)
+    if (params.to) q.set('to', params.to)
+    if (params.keyword) q.set('keyword', params.keyword)
     if (params.limit) q.set('limit', String(params.limit))
+    if (params.offset) q.set('offset', String(params.offset))
     const qs = q.toString()
-    return api.get<ListResponse<{ id: number; entity: string; entity_id: number; action: string; detail: string; created_at: string }>>(
+    return api.get<{ items: OpLogItem[]; total: number; limit: number; offset: number }>(
       `/api/logs${qs ? `?${qs}` : ''}`,
     )
   },
+  /** 筛选下拉的候选项（出现过的实体类型 + 全部动作的中文名） */
+  facets: () =>
+    api.get<{
+      ok: boolean
+      entities: { value: string; label: string; count: number }[]
+      actions: { value: string; label: string }[]
+    }>('/api/logs/facets'),
+  /** 清空日志，confirm 必须与后端固定文字一致 */
+  clear: (confirm: string) =>
+    api.post<{ ok: boolean; deleted: number; message: string }>('/api/logs/clear', { confirm }),
 }

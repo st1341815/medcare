@@ -250,3 +250,25 @@ CREATE TABLE IF NOT EXISTS prescription_item (
 CREATE INDEX IF NOT EXISTS idx_presc_status  ON prescription(status, end_date);
 CREATE INDEX IF NOT EXISTS idx_presc_item    ON prescription_item(prescription_id);
 CREATE INDEX IF NOT EXISTS idx_plan_presc    ON plan(prescription_id);
+
+-- App 接入密钥：安卓客户端用它换短期 token。
+-- 只存 sha256 哈希；明文只在创建接口返回一次，之后无法再读出。
+CREATE TABLE IF NOT EXISTS app_key (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  name           TEXT NOT NULL DEFAULT '',
+  key_hash       TEXT NOT NULL UNIQUE,
+  -- 明文用 AES-GCM 加密后存这里，供设置页「查看密钥」；
+  -- 校验仍走 key_hash，永不对比明文。
+  key_enc        TEXT NOT NULL DEFAULT '',
+  prefix         TEXT NOT NULL DEFAULT '',
+  created_at     TEXT NOT NULL,
+  first_used_at  TEXT,
+  last_used_at   TEXT,
+  access_count   INTEGER NOT NULL DEFAULT 0,
+  last_ip        TEXT NOT NULL DEFAULT '',
+  last_ua        TEXT NOT NULL DEFAULT '',
+  last_client    TEXT NOT NULL DEFAULT '',
+  revoked_at     TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_appkey_hash ON app_key(key_hash);

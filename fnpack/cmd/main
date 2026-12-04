@@ -15,7 +15,13 @@ VAR="${TRIM_PKGVAR:-/var/apps/${APP_NAME}/var}"
 # 飞牛卸载应用会把整个 TRIM_PKGVAR（/vol1/@appdata/<app>）删掉，
 # 用药记录跟着没就等于「卸了再装，历史全没了」。
 # @appshare 在卸载后保留，是与用户其他应用共享的持久目录。
-VOL_ROOT="$(dirname "$(dirname "$VAR")")"
+#
+# 注意：VAR 常常是软链（/var/apps/<app>/var → /vol1/@appdata/<app>）。
+# 直接 dirname 两次会得到 /var/apps，于是算出 /var/apps/@appshare/... 这个
+# 根本不存在的路径，应用会安静地起一个空库 —— 看起来像「数据全丢了」。
+# 所以必须先 readlink -f 解析成真实路径再往上找。
+VAR_REAL="$(readlink -f "${VAR}" 2>/dev/null || echo "${VAR}")"
+VOL_ROOT="$(dirname "$(dirname "${VAR_REAL}")")"
 DATA_DIR="${VOL_ROOT}/@appshare/${APP_NAME}/data"
 
 PID_FILE="${VAR}/app.pid"

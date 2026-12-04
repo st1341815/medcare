@@ -59,6 +59,11 @@ const router = createRouter({
           component: () => import('../views/StatsView.vue'),
         },
         {
+          path: 'logs',
+          name: 'logs',
+          component: () => import('../views/LogsView.vue'),
+        },
+        {
           path: 'channels',
           name: 'channels',
           component: () => import('../views/ChannelsView.vue'),

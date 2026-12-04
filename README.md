@@ -38,6 +38,29 @@
 - 趋势图、时段分布、药品分布、库存风险
 - **365 天用药热力图**：绿=足量服用、黄=剂量不足、红=未服用
 
+### 操作日志
+
+- 独立页面，进顶部主菜单
+- 按类型 / 动作 / 时间筛选，关键词搜详情，分页浏览
+- **内容中文化**：`complete` → 打卡、`event` → 用药记录，并回查药名/计划时间/剂量拼成可读摘要
+- 支持清空（需手打确认词），清空不动药品、计划与用药数据
+
+### 安卓客户端
+
+自带的原生 App（约 100KB，无第三方依赖）：
+
+- 首次填服务端地址 + API Key，之后免登录
+- 今日列表一键打卡、撤销、补记最近三天的空档
+- **桌面小组件**：显示待打卡数量与最近一条，点一下就完成，不用打开 App
+- 统计页：7 / 14 / 30 天完成率与每日条形图
+- 深色模式跟随系统
+
+服务端为 App 单独签发 API Key，与网页登录、局域网令牌互不影响：
+
+- 设置页「App 接入」生成 / 查看 / 改名 / 撤销
+- 记录每把密钥的**客户端机型、IP、接入次数、首末时间**
+- 密钥明文 AES-256-GCM 加密存储（密钥从 session_key 派生），可随时再查看；校验只比对哈希
+
 ### 提醒与通知
 
 | 渠道 | 说明 |
@@ -77,12 +100,12 @@
 
 | 文件 | 架构 |
 |---|---|
-| `medcare_1.0.0_x86.fpk` | Intel / AMD（x86_64） |
-| `medcare_1.0.0_arm64.fpk` | ARM64 |
+| `medcare-lite_1.0.3_x86.fpk` | Intel / AMD（x86_64） |
+| `medcare-lite_1.0.3_arm64.fpk` | ARM64 |
 
 安装后从桌面图标打开即可，身份由飞牛网关注入，不需要单独登录。
 
-**数据位置**：`/vol1/@appshare/medcare/data/`
+**数据位置**：`/vol1/@appshare/medcare-lite/data/`
 放在共享区而不是 `appdata`，**卸载应用不会丢数据**。
 
 ### Docker / 二进制（独立部署）
@@ -94,7 +117,7 @@
 docker run -d --name medcare \
   -p 8080:8080 \
   -v /path/to/data:/data \
-  medcare:1.0.0
+  medcare:1.0.3
 ```
 
 或直接运行二进制：
@@ -120,7 +143,7 @@ docker run -d --name medcare \
 
 | 关注点 | 选择 | 理由 |
 |---|---|---|
-| 语言 | Go 1.25 | 单二进制、交叉编译简单 |
+| 语言 | Go 1.27 | 单二进制、交叉编译简单 |
 | 数据库 | SQLite（`modernc.org/sqlite`） | 纯 Go 实现，**无需 CGO**，可直接交叉编译 |
 | HTTP | 标准库 `net/http` + Go 1.22 路由 | 无框架依赖 |
 | 前端 | Vite 5 + Vue 3.5 + TS | 首屏 gzip 后约 50KB |
@@ -176,7 +199,7 @@ make build        # 交叉编译两种架构
 打包 fpk 需要飞牛官方 [`fnpack`](https://developer.fnnas.com/)：
 
 ```bash
-VERSION=1.0.0 VERSION_LABEL=1.0.0 ./scripts/build-fnpack.sh both
+VERSION=1.0.3 VERSION_LABEL=1.0.3 ./scripts/build-fnpack.sh amd64
 ```
 
 `VERSION` 写进安装包（只接受 `x.y.z[-r]`），`VERSION_LABEL` 注入二进制供界面显示。
