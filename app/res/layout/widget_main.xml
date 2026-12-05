@@ -90,4 +90,15 @@
         android:textColor="@color/on_green"
         android:textSize="15sp"
         android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/wUpdated"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:gravity="right"
+        android:text=""
+        android:textColor="@color/muted"
+        android:textSize="10sp"
+        android:maxLines="1" />
 </LinearLayout>

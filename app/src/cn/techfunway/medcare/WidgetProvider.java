@@ -1,5 +1,6 @@
 package cn.techfunway.medcare;
 
+import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
@@ -12,18 +13,37 @@ import android.widget.RemoteViews;
 
 import org.json.JSONObject;
 
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.TimeZone;
+
 /**
- * 桌面小组件：显示"今天还差几次 + 最近一条待打卡"，点「吃了」直接完成。
+ * 桌面小组件：显示「今天还差几次 + 最近一条待打卡」，点「吃了」直接完成。
  *
- * 数据来自 /api/v1/quick（一次请求够渲染），打卡走 /api/v1/checkin。
- * 所有网络都在 goAsync() 拿到的后台线程里跑。
+ * 刷新策略（这是重点）：
+ *   Android 的 updatePeriodMillis 只是「系统愿意唤醒的最小间隔」，
+ *   在 Doze / App Standby / 厂商后台限制下会被推迟到几小时 —— 只靠它
+ *   小组件会长时间停在旧数据。所以这里自己用 AlarmManager 调度：
+ *     1. 每次刷新后重设下一次闹钟（兜底 30 分钟）
+ *     2. 如果服务端给了「下一条待打卡时间」且在未来 3 小时内，
+ *        就在该时刻前 1 分钟唤醒 —— 到点那一刻数据是新的
+ *     3. setAndAllowWhileIdle 在 Doze 下也能触发，且不需要精确闹钟权限
+ *   另外打卡、撤销、打开 App 都会主动推一次。
  */
 public class WidgetProvider extends AppWidgetProvider {
 
     static final String ACTION_TAKE = "cn.techfunway.medcare.WIDGET_TAKE";
     static final String ACTION_REFRESH = "cn.techfunway.medcare.WIDGET_REFRESH";
+    static final String ACTION_ALARM = "cn.techfunway.medcare.WIDGET_ALARM";
     static final String EXTRA_EVENT_ID = "event_id";
     static final String EXTRA_VERSION = "version";
+
+    /** 兜底刷新间隔：系统限制下实际可能更晚，但这是我们能要求的最快节奏 */
+    private static final long REFRESH_INTERVAL_MS = 30 * 60 * 1000L;
+    /** 下一条待打卡时间在这个窗口内，就按「到点前 1 分钟」唤醒 */
+    private static final long AHEAD_WINDOW_MS = 3 * 60 * 60 * 1000L;
+    private static final int REQ_ALARM = 4000;
 
     private static final String PREFS = "medcare";
     private static final String K_SERVER = "server";
@@ -37,11 +57,24 @@ public class WidgetProvider extends AppWidgetProvider {
     }
 
     @Override
+    public void onEnabled(Context ctx) {
+        scheduleNext(ctx, 0);
+    }
+
+    @Override
+    public void onDisabled(Context ctx) {
+        cancelAlarm(ctx);
+    }
+
+    @Override
     public void onReceive(Context ctx, Intent intent) {
         String a = intent.getAction();
         boolean handled = ACTION_TAKE.equals(a)
                 || ACTION_REFRESH.equals(a)
-                || AppWidgetManager.ACTION_APPWIDGET_UPDATE.equals(a);
+                || ACTION_ALARM.equals(a)
+                || Intent.ACTION_BOOT_COMPLETED.equals(a)
+                || AppWidgetManager.ACTION_APPWIDGET_UPDATE.equals(a)
+                || AppWidgetManager.ACTION_APPWIDGET_ENABLED.equals(a);
         if (!handled) {
             super.onReceive(ctx, intent);
             return;
@@ -81,7 +114,7 @@ public class WidgetProvider extends AppWidgetProvider {
         }
     }
 
-    /** 拉一次 quick 并刷新所有实例。 */
+    /** 拉一次 quick 并刷新所有实例，同时安排下一次唤醒。 */
     static void refreshAll(Context ctx) {
         AppWidgetManager mgr = AppWidgetManager.getInstance(ctx);
         int[] ids = mgr.getAppWidgetIds(new ComponentName(ctx, WidgetProvider.class));
@@ -97,9 +130,52 @@ public class WidgetProvider extends AppWidgetProvider {
             } catch (Exception ignored) {
             }
         }
+
+        long nextAt = 0;
+        if (quick != null) {
+            nextAt = parseIsoUtc(quick.optString("next_at", ""));
+        }
         for (int id : ids) {
             mgr.updateAppWidget(id, build(ctx, loggedIn ? quick : null, loggedIn, id));
         }
+        scheduleNext(ctx, nextAt);
+    }
+
+    // ---------------------------------------------------------------- 定时
+    /**
+     * 安排下一次唤醒。
+     *
+     * nextAt 是服务端给的下一条待打卡时间（毫秒时间戳，0 表示没有）：
+     * 它在未来 3 小时内就按「到点前 1 分钟」唤醒，否则退回 30 分钟兜底。
+     */
+    private static void scheduleNext(Context ctx, long nextAt) {
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+
+        long now = System.currentTimeMillis();
+        long trigger = now + REFRESH_INTERVAL_MS;
+        if (nextAt > now && nextAt - now < AHEAD_WINDOW_MS) {
+            // 至少留 60 秒，避免和服务端时间差打转
+            trigger = Math.max(now + 60_000L, nextAt - 60_000L);
+        }
+
+        Intent i = new Intent(ctx, WidgetProvider.class).setAction(ACTION_ALARM);
+        PendingIntent pi = PendingIntent.getBroadcast(ctx, REQ_ALARM, i, piFlags());
+        try {
+            // setAndAllowWhileIdle 在 Doze 下仍会触发，且不需要 SCHEDULE_EXACT_ALARM
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pi);
+        } catch (Exception e) {
+            am.set(AlarmManager.RTC_WAKEUP, trigger, pi);
+        }
+    }
+
+    private static void cancelAlarm(Context ctx) {
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        Intent i = new Intent(ctx, WidgetProvider.class).setAction(ACTION_ALARM);
+        PendingIntent pi = PendingIntent.getBroadcast(ctx, REQ_ALARM, i, piFlags());
+        am.cancel(pi);
+        pi.cancel();
     }
 
     private static Api apiFromPrefs(Context ctx) {
@@ -133,6 +209,9 @@ public class WidgetProvider extends AppWidgetProvider {
         Intent refresh = new Intent(ctx, WidgetProvider.class).setAction(ACTION_REFRESH);
         v.setOnClickPendingIntent(R.id.wRefresh,
                 PendingIntent.getBroadcast(ctx, 2000 + widgetId, refresh, piFlags()));
+
+        // 更新时间：让用户一眼看出数据新不新
+        v.setTextViewText(R.id.wUpdated, "更新于 " + hhmm(System.currentTimeMillis()));
 
         if (!loggedIn) {
             v.setTextViewText(R.id.wCount, "--");
@@ -183,6 +262,23 @@ public class WidgetProvider extends AppWidgetProvider {
 
     private static int piFlags() {
         return PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+    }
+
+    /** 解析服务端的 UTC 时间（形如 2026-12-05T12:00:00Z），失败返回 0 */
+    private static long parseIsoUtc(String s) {
+        if (s == null || s.isEmpty()) return 0;
+        try {
+            SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US);
+            f.setTimeZone(TimeZone.getTimeZone("UTC"));
+            Date d = f.parse(s);
+            return d == null ? 0 : d.getTime();
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private static String hhmm(long millis) {
+        return new SimpleDateFormat("HH:mm", Locale.US).format(new Date(millis));
     }
 
     /** 供 MainActivity 在打卡/撤销后调用。 */
