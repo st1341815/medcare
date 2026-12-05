@@ -5,7 +5,7 @@ import { createReadStream } from 'node:fs'
 
 const OWNER = 'st1341815'
 const REPO = 'medcare'
-const TAG = 'v1.0.5'
+const TAG = 'v1.0.6'
 const TOKEN = process.env.GH_TOKEN
 const API = 'https://api.github.com'
 
@@ -14,9 +14,13 @@ if (!TOKEN) {
   process.exit(1)
 }
 
-const BODY = `修复对象存储写入失败。
+const BODY = `安卓小组件改为自主调度刷新。
 
 ## 本次修复
+
+- **小组件长时间不更新**：Android 的 \`updatePeriodMillis\` 只是「系统愿意唤醒的最小间隔」，在 Doze 与厂商后台限制下会被推迟到 2-3 小时。改为 \`AlarmManager.setAndAllowWhileIdle\` 自主调度：兜底 30 分钟，并在「下一条待打卡时间」前 1 分钟精准唤醒；新增「更新于 HH:mm」显示数据新鲜度；重启后自动恢复
+
+## 历史修复
 
 - **S3 写入失败**：minio-go 默认对 PutObject 使用 AWS 分块签名（\`STREAMING-AWS4-HMAC-SHA256-PAYLOAD\`），部分自建 S3 实现（如 oneoss）不支持，配置对象存储时测试报 \`Failed to read request body: chunk signature mismatch\`。改为普通 PUT + UNSIGNED-PAYLOAD，测试连接与备份上传两处都已修正
 
@@ -82,13 +86,13 @@ try {
   console.log('复用已有 Release:', release.id)
   // 说明文案可能已更新（比如补了 APK），复用时要同步过去
   release = await ghJSON(`/repos/${OWNER}/${REPO}/releases/${release.id}`, 'PATCH', {
-    name: 'MedCare 1.0.5',
+    name: 'MedCare 1.0.6',
     body: BODY,
   })
 } catch {
   release = await ghJSON(`/repos/${OWNER}/${REPO}/releases`, 'POST', {
     tag_name: TAG,
-    name: 'MedCare 1.0.5',
+    name: 'MedCare 1.0.6',
     body: BODY,
     draft: false,
     prerelease: false,
@@ -130,7 +134,7 @@ async function upload(file, name) {
 }
 
 const files = [
-  ['release/1.0.5/medcare-lite_1.0.5_x86.fpk', 'medcare-lite_1.0.5_x86.fpk'],
+  ['release/1.0.6/medcare-lite_1.0.6_x86.fpk', 'medcare-lite_1.0.6_x86.fpk'],
 ]
 
 console.log('开始上传安装包…')

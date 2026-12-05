@@ -17,7 +17,12 @@ LOG="${LOG_DIR}/install.log"
 mkdir -p "${LOG_DIR}" 2>/dev/null || true
 
 # 数据目录放共享区（卸载不清），这里以 root 建好并交给应用用户
-VOL_ROOT="$(dirname "$(dirname "${VAR}")")"
+#
+# VAR 通常是软链（/var/apps/<app>/var → /vol1/@appdata/<app>），
+# 直接 dirname 两次会得到 /var/apps，算出 /var/apps/@appshare/... 这个
+# 不存在的路径 —— 必须先 readlink -f 解析成真实路径。
+VAR_REAL="$(readlink -f "${VAR}" 2>/dev/null || echo "${VAR}")"
+VOL_ROOT="$(dirname "$(dirname "${VAR_REAL}")")"
 DATA_DIR="${VOL_ROOT}/@appshare/${APP_NAME}/data"
 mkdir -p "${DATA_DIR}" 2>/dev/null || true
 chown -R "${RUN_USER}:${RUN_USER}" "${VOL_ROOT}/@appshare/${APP_NAME}" 2>/dev/null || true
