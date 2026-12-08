@@ -3,6 +3,7 @@ package notify
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"testing"
 	"time"
 
@@ -286,7 +287,7 @@ func TestRunDueGivesUpAfterMaxAttempts(t *testing.T) {
 func TestBuildMessage(t *testing.T) {
 	single := buildMessage([]model.NotificationJob{{
 		Kind: model.JobDue, PayloadJSON: `{"title":"该吃药了","body":"二甲双胍 1片"}`,
-	}})
+	}}, "inapp")
 	if single.Title != "该吃药了" || single.Body != "二甲双胍 1片" {
 		t.Errorf("单条渲染 = %+v", single)
 	}
@@ -294,7 +295,7 @@ func TestBuildMessage(t *testing.T) {
 	merged := buildMessage([]model.NotificationJob{
 		{Kind: model.JobOverdue, PayloadJSON: `{"title":"逾期","body":"A 1片"}`},
 		{Kind: model.JobOverdue, PayloadJSON: `{"title":"逾期","body":"B 2片"}`},
-	})
+	}, "inapp")
 	if merged.Title != "逾期提醒（2 项）" {
 		t.Errorf("合并标题 = %q", merged.Title)
 	}
@@ -303,5 +304,17 @@ func TestBuildMessage(t *testing.T) {
 	}
 	if txt := merged.Text(); txt == "" {
 		t.Error("合并文本为空")
+	}
+
+	// 外发渠道：合并标题不得出现「用药」这类健康暗示。
+	external := buildMessage([]model.NotificationJob{
+		{Kind: model.JobOverdue, PayloadJSON: `{"title":"逾期","body":"计划 09:00"}`},
+		{Kind: model.JobOverdue, PayloadJSON: `{"title":"逾期","body":"计划 21:00"}`},
+	}, "smtp")
+	if strings.Contains(external.Title, "用药") || strings.Contains(external.Title, "药") {
+		t.Errorf("外发合并标题泄露健康信息: %q", external.Title)
+	}
+	if !strings.Contains(external.Title, "2 项") {
+		t.Errorf("外发合并标题应带条数: %q", external.Title)
 	}
 }

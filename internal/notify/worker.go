@@ -35,6 +35,10 @@ type Worker struct {
 	Backoff        []time.Duration
 	MaxAttempts    int
 	Now            func() time.Time
+
+	// Phrases 决定外发渠道的提醒标题。为 nil 时用包级默认选择器。
+	// 外发渠道不写药名，只发一句中性短句 + 计划时间。
+	Phrases *PhrasePicker
 }
 
 func NewWorker(db *sql.DB, dispatcher *Dispatcher) *Worker {
@@ -52,8 +56,20 @@ func NewWorker(db *sql.DB, dispatcher *Dispatcher) *Worker {
 		Backoff:     []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute},
 		MaxAttempts: 5,
 		Now:         clock.NowUTC,
+		Phrases:     NewPhrasePicker(),
 	}
 }
+
+// RevealDetail 判断该渠道能否展示药名与剂量。
+//
+// 只有站内渠道（inapp）的数据始终留在自己的数据库和界面里；
+// 短信、邮件、webhook、Server 酱等一旦发出去就不可撤回，一律脱敏。
+func RevealDetail(chType string) bool {
+	return chType == "inapp"
+}
+
+// revealDetail 是包内别名，保持调用点简短。
+func revealDetail(chType string) bool { return RevealDetail(chType) }
 
 // EnsureJobs 为今天和明天的待办生成「到点」与「提前」提醒。
 //
@@ -101,8 +117,13 @@ func (w *Worker) EnsureJobs(ctx context.Context) (int, error) {
 		}
 		med := meds[ev.MedicineID]
 		for _, ch := range channels {
+			reveal := revealDetail(ch.Type)
 			// 到点提醒
 			if inWindow(ev.ScheduledAt, low, high) {
+				title := "该吃药了"
+				if !reveal {
+					title = w.phrase()
+				}
 				job := &model.NotificationJob{
 					Kind:        model.JobDue,
 					EventID:     int64Ptr(ev.ID),
@@ -110,7 +131,7 @@ func (w *Worker) EnsureJobs(ctx context.Context) (int, error) {
 					ScheduledAt: ev.ScheduledAt,
 					RunAt:       ev.ScheduledAt,
 					DedupeKey:   fmt.Sprintf("due:e%d:c%d", ev.ID, ch.ID),
-					PayloadJSON: payloadOf(ev, med, "该吃药了"),
+					PayloadJSON: payloadOf(ev, med, title, "", reveal),
 				}
 				if ok, err := w.Jobs.CreateIfAbsent(ctx, nil, job); err != nil {
 					return created, err
@@ -122,6 +143,10 @@ func (w *Worker) EnsureJobs(ctx context.Context) (int, error) {
 			if w.LeadMinutes > 0 {
 				leadAt := ev.ScheduledAt.Add(-time.Duration(w.LeadMinutes) * time.Minute)
 				if inWindow(leadAt, low, high) {
+					title := fmt.Sprintf("%d 分钟后用药", w.LeadMinutes)
+					if !reveal {
+						title = w.phrase()
+					}
 					job := &model.NotificationJob{
 						Kind:        model.JobLead,
 						EventID:     int64Ptr(ev.ID),
@@ -129,7 +154,7 @@ func (w *Worker) EnsureJobs(ctx context.Context) (int, error) {
 						ScheduledAt: ev.ScheduledAt,
 						RunAt:       leadAt,
 						DedupeKey:   fmt.Sprintf("lead:e%d:c%d", ev.ID, ch.ID),
-						PayloadJSON: payloadOf(ev, med, fmt.Sprintf("%d 分钟后用药", w.LeadMinutes)),
+						PayloadJSON: payloadOf(ev, med, title, fmt.Sprintf("%d 分钟后", w.LeadMinutes), reveal),
 					}
 					if ok, err := w.Jobs.CreateIfAbsent(ctx, nil, job); err != nil {
 						return created, err
@@ -185,6 +210,11 @@ func (w *Worker) EnsureOverdue(ctx context.Context) (int, error) {
 				continue // 太久远，不补发历史提醒
 			}
 			for _, ch := range channels {
+				reveal := revealDetail(ch.Type)
+				title := fmt.Sprintf("已逾期 %d 分钟", minutes)
+				if !reveal {
+					title = w.phrase()
+				}
 				job := &model.NotificationJob{
 					Kind:        model.JobOverdue,
 					EventID:     int64Ptr(ev.ID),
@@ -192,7 +222,7 @@ func (w *Worker) EnsureOverdue(ctx context.Context) (int, error) {
 					ScheduledAt: ev.ScheduledAt,
 					RunAt:       dueAt,
 					DedupeKey:   fmt.Sprintf("overdue:e%d:m%d:c%d", ev.ID, minutes, ch.ID),
-					PayloadJSON: payloadOf(ev, med, fmt.Sprintf("已逾期 %d 分钟", minutes)),
+					PayloadJSON: payloadOf(ev, med, title, "已过计划时间", reveal),
 				}
 				if ok, err := w.Jobs.CreateIfAbsent(ctx, nil, job); err != nil {
 					return created, err
@@ -256,7 +286,7 @@ func (w *Worker) RunDue(ctx context.Context) (int, error) {
 			continue
 		}
 
-		msg := buildMessage(claimed)
+		msg := buildMessage(claimed, ch.Type)
 		if err := w.Dispatcher.Send(ctx, *ch, msg); err != nil {
 			for _, j := range claimed {
 				w.fail(ctx, j, err.Error())
@@ -294,19 +324,29 @@ func (w *Worker) fail(ctx context.Context, j model.NotificationJob, errMsg strin
 	slog.Warn("通知投递失败", "job", j.ID, "attempt", j.Attempts+1, "final", final, "err", errMsg)
 }
 
-func buildMessage(jobs []model.NotificationJob) Message {
+// buildMessage 把同渠道同类型的一批任务合成一条消息。
+//
+// channelType 决定合并标题的措辞：站内可以说「用药提醒」，
+// 外发渠道只能给一句中性短句，否则标题本身就把「你在用药」泄露出去了。
+func buildMessage(jobs []model.NotificationJob, channelType string) Message {
 	if len(jobs) == 1 {
 		var p jobPayload
 		_ = json.Unmarshal([]byte(jobs[0].PayloadJSON), &p)
 		return Message{Title: p.Title, Body: p.Body, Kind: jobs[0].Kind}
 	}
 
-	title := "用药提醒"
-	if jobs[0].Kind == model.JobOverdue {
-		title = fmt.Sprintf("逾期提醒（%d 项）", len(jobs))
-	} else if jobs[0].Kind == model.JobDue {
-		title = fmt.Sprintf("用药提醒（%d 项）", len(jobs))
+	var title string
+	if revealDetail(channelType) {
+		title = "用药提醒"
+		if jobs[0].Kind == model.JobOverdue {
+			title = "逾期提醒"
+		}
+	} else {
+		// 外发渠道：标题从短句池里随机取，连「用药」两个字都不出现。
+		title = defaultPhrases.Next()
 	}
+	title = fmt.Sprintf("%s（%d 项）", title, len(jobs))
+
 	items := make([]string, 0, len(jobs))
 	for _, j := range jobs {
 		var p jobPayload
@@ -316,13 +356,33 @@ func buildMessage(jobs []model.NotificationJob) Message {
 	return Message{Title: title, Kind: jobs[0].Kind, Items: items}
 }
 
-func payloadOf(ev model.DoseEvent, med model.Medicine, title string) string {
-	unit := med.Unit
-	if unit == "" {
-		unit = ev.ActualUnit
+// payloadOf 生成通知载荷。
+//
+// detail=false（外发渠道）时，正文只保留「提示 + 计划时间」：
+//
+//	计划 09:10
+//	10 分钟后 · 计划 09:10
+//	已过计划时间 · 计划 09:10
+//
+// 药名、剂量、单位一律不出现。这是隐私边界，不是显示偏好——
+// 外发渠道一旦发出去就收不回来了。
+func payloadOf(ev model.DoseEvent, med model.Medicine, title, hint string, detail bool) string {
+	when := ev.ScheduledAt.In(clock.Loc).Format("15:04")
+
+	var body string
+	switch {
+	case detail:
+		unit := med.Unit
+		if unit == "" {
+			unit = ev.ActualUnit
+		}
+		body = fmt.Sprintf("%s %g%s（计划 %s）", med.Name, ev.DoseAmount, unit, when)
+	case hint != "":
+		body = fmt.Sprintf("%s · 计划 %s", hint, when)
+	default:
+		body = fmt.Sprintf("计划 %s", when)
 	}
-	body := fmt.Sprintf("%s %g%s（计划 %s）",
-		med.Name, ev.DoseAmount, unit, ev.ScheduledAt.In(clock.Loc).Format("15:04"))
+
 	raw, err := json.Marshal(jobPayload{Title: title, Body: body, EventID: ev.ID})
 	if err != nil {
 		return "{}"

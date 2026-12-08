@@ -315,15 +315,27 @@ func (s *Prescription) notifyExpired(ctx context.Context, p model.Prescription) 
 	if err != nil || len(channels) == 0 {
 		return err
 	}
-	msg := notify.Message{
+	detailMsg := notify.Message{
 		Title: "处方疗程结束",
 		Body: fmt.Sprintf(
 			"处方「%s」已于 %s 结束疗程（共 %d 种药）。\n如需继续用药，请重新开具处方。",
 			p.Title, p.EndDate, len(p.Items)),
 		Kind: "prescription_expired",
 	}
+	// 外发渠道不能出现处方名与药品数量：处方名常常直接包含病名或药名。
+	externalMsg := notify.Message{
+		Title: "一项安排已结束",
+		Body: fmt.Sprintf(
+			"有一项长期安排已于 %s 到期。详情请在应用内查看。", p.EndDate),
+		Kind: "prescription_expired",
+	}
+
 	var firstErr error
 	for _, ch := range channels {
+		msg := externalMsg
+		if notify.RevealDetail(ch.Type) {
+			msg = detailMsg
+		}
 		if err := s.Dispatcher.Send(ctx, ch, msg); err != nil && firstErr == nil {
 			firstErr = err
 		}
