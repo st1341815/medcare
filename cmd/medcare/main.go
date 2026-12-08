@@ -119,6 +119,7 @@ func run() error {
 		System:         systemSvc,
 		Signer:    auth.NewSigner([]byte(sessionKey)),
 		AppKeys:   store.NewAppKeyStore(d, secure.AppKeyKey(sessionKey)),
+		Settings:  settings,
 	}
 
 	// 后台定时任务：每分钟补齐未来 2 天待办，每天 00:10 结算漏服。

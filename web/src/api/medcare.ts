@@ -13,6 +13,7 @@ import type {
   Medicine,
   OpLogItem,
   Plan,
+  Prefs,
   Prescription,
   StatsOverview,
   StockMovement,
@@ -480,4 +481,11 @@ export const logApi = {
   /** 清空日志，confirm 必须与后端固定文字一致 */
   clear: (confirm: string) =>
     api.post<{ ok: boolean; deleted: number; message: string }>('/api/logs/clear', { confirm }),
+}
+
+// ── 偏好开关 ─────────────────────────────────────────
+export const prefsApi = {
+  get: () => api.get<{ ok: boolean; prefs: Prefs }>('/api/settings/prefs'),
+  save: (patch: Partial<Prefs>) =>
+    api.put<{ ok: boolean; prefs: Prefs }>('/api/settings/prefs', patch),
 }

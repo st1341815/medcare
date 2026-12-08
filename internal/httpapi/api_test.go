@@ -78,6 +78,7 @@ func newTestEnvWith(t *testing.T, mustChange bool) (*httptest.Server, *http.Clie
 		Locations:      store.NewLocationStore(d),
 		MedicineImages: service.NewMedicineImages(dataDir),
 		Signer:         auth.NewSigner([]byte("test-session-key-0123456789abcdef")),
+		Settings:       store.NewSettingStore(d),
 	}
 	srv := httptest.NewServer(New(deps))
 	t.Cleanup(srv.Close)

@@ -257,3 +257,9 @@ export interface OpLogItem {
   detail: string
   created_at: string
 }
+
+/** 偏好开关。后端只接受白名单键，未知键返回 400。 */
+export interface Prefs {
+  /** 允许补录历史漏记（默认关闭，避免误操作改到已结算的日期） */
+  backfill_enabled: boolean
+}

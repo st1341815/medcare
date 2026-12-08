@@ -19,6 +19,32 @@
       </div>
     </AppCard>
 
+    <!-- 用药记录 -->
+    <AppCard title="用药记录">
+      <template #action>
+        <button
+          type="button"
+          class="toggle"
+          :class="{ on: prefs.backfill_enabled }"
+          :aria-pressed="prefs.backfill_enabled"
+          :disabled="prefsSaving"
+          aria-label="允许补录历史漏记"
+          @click="toggleBackfill"
+        >
+          <span class="knob" />
+        </button>
+      </template>
+      <p class="hint" style="margin-top: 0">
+        开启后，「今天」页可以切换到最近 30 天的任意日期，并显示「待补录 · 最近 7 天」区块，
+        用来补记当时确实吃过、只是忘了点打卡的用药。
+      </p>
+      <p class="hint">
+        默认关闭，防止误点：补录会真实扣库存，漏服后补记计入完成率但不计入按时率。
+        补完可以再关掉。
+      </p>
+      <p v-if="prefsMsg" class="hint" :class="prefsError ? 'bad' : 'good'">{{ prefsMsg }}</p>
+    </AppCard>
+
     <!-- App 接入 -->
     <AppCard title="App 接入">
       <template #action>
@@ -352,7 +378,7 @@ import AppCard from '../components/AppCard.vue'
 import LocationManager from '../components/LocationManager.vue'
 import AppInput from '../components/AppInput.vue'
 import AppModal from '../components/AppModal.vue'
-import { appKeyApi, authApi, backupApi, backupS3Api, systemApi } from '../api/medcare'
+import { appKeyApi, authApi, backupApi, backupS3Api, prefsApi, systemApi } from '../api/medcare'
 import type { BackupSchedule, RemoteBackup, S3Config } from '../api/medcare'
 import { download } from '../api/request'
 import type { AppKeyItem, BackupFile } from '../api/types'
@@ -376,6 +402,37 @@ const palettes = [
   { key: 'coral', label: '柔光珊瑚', color: '#c25a48' },
   { key: 'mono', label: '素简黑白', color: '#222222' },
 ]
+
+// 偏好开关：补录默认关闭，防止误操作改到已结算的历史记录
+const prefs = reactive({ backfill_enabled: false })
+const prefsSaving = ref(false)
+const prefsMsg = ref('')
+const prefsError = ref(false)
+
+async function loadPrefs() {
+  try {
+    Object.assign(prefs, (await prefsApi.get()).prefs)
+  } catch {
+    // 读不到偏好不该让整页报错：保持默认（关闭）
+  }
+}
+
+async function toggleBackfill() {
+  const next = !prefs.backfill_enabled
+  prefsSaving.value = true
+  prefsMsg.value = ''
+  try {
+    const res = await prefsApi.save({ backfill_enabled: next })
+    Object.assign(prefs, res.prefs)
+    prefsMsg.value = next ? '已开启补录，「今天」页刷新后可用' : '已关闭补录'
+    prefsError.value = false
+  } catch (e) {
+    prefsMsg.value = e instanceof Error ? e.message : '保存失败'
+    prefsError.value = true
+  } finally {
+    prefsSaving.value = false
+  }
+}
 
 // App 接入密钥
 const appKeys = ref<AppKeyItem[]>([])
@@ -795,7 +852,7 @@ async function logout() {
 }
 
 onMounted(async () => {
-  await Promise.all([loadBackups(), loadVersion(), loadS3(), loadSched(), loadAppKeys()])
+  await Promise.all([loadBackups(), loadVersion(), loadS3(), loadSched(), loadAppKeys(), loadPrefs()])
 })
 </script>
 

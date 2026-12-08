@@ -10,8 +10,8 @@
       </button>
     </header>
 
-    <!-- 日期切换：补录前几天的漏记，不用等到日终结算后再去别处找 -->
-    <div class="daynav">
+    <!-- 日期切换：仅在设置里开启「允许补录」后出现，避免误操作改到已结算的日期 -->
+    <div v-if="backfillOn" class="daynav">
       <button
         class="daynav__btn"
         type="button"
@@ -92,7 +92,7 @@
 
         <div class="actions">
           <button
-            v-if="it.status === 'pending' || it.status === 'missed'"
+            v-if="(it.status === 'pending' || it.status === 'missed') && (isToday || backfillOn)"
             class="check"
             type="button"
             aria-label="打卡完成"
@@ -124,8 +124,8 @@
       </article>
     </section>
 
-    <!-- 待补录：最近几天的漏记/未完成，一键补记 -->
-    <section v-if="backlog.length" class="group backlog">
+    <!-- 待补录：最近几天的漏记/未完成，一键补记（需在设置里开启） -->
+    <section v-if="backfillOn && backlog.length" class="group backlog">
       <h2 class="group-title">待补录 · 最近 {{ BACKLOG_DAYS }} 天</h2>
       <article v-for="it in backlog" :key="'b' + it.id" class="item item--backlog">
         <div class="time tabular">{{ mmdd(it.local_date) }}</div>
@@ -191,7 +191,7 @@ import { computed, onMounted, ref } from 'vue'
 import AppButton from '../components/AppButton.vue'
 import AppIcon from '../components/AppIcon.vue'
 import AppModal from '../components/AppModal.vue'
-import { dashboardApi, eventApi } from '../api/medcare'
+import { dashboardApi, eventApi, prefsApi } from '../api/medcare'
 import { ApiError } from '../api/request'
 import type { Dashboard, DashboardItem } from '../api/types'
 import { ui } from '../stores/ui'
@@ -215,6 +215,9 @@ const backlog = ref<DashboardItem[]>([])
 const shortageOpen = ref(false)
 const shortageItem = ref<DashboardItem | null>(null)
 const shortageMsg = ref('')
+
+/** 补录开关（设置页控制，默认关闭）。关闭时只显示今天、不显示待补录区 */
+const backfillOn = ref(false)
 
 const groups = computed(() => data.value?.groups ?? [])
 const counts = computed(
@@ -315,7 +318,19 @@ async function load() {
   } finally {
     loading.value = false
   }
-  void loadBacklog()
+  if (backfillOn.value) void loadBacklog()
+  else backlog.value = []
+}
+
+/** 读补录开关。读不到一律当关闭——宁可少个入口，也不要默认放开误操作。 */
+async function loadPrefs() {
+  try {
+    backfillOn.value = (await prefsApi.get()).prefs.backfill_enabled
+  } catch {
+    backfillOn.value = false
+  }
+  // 关掉补录后不留历史日期视图：否则页面停在过去，又没有补记按钮，很困惑
+  if (!backfillOn.value) day.value = today
 }
 
 /**
@@ -325,6 +340,10 @@ async function load() {
  * 所以这里两种状态一起收；正在查看的那天已经在主列表里，排除掉避免重复。
  */
 async function loadBacklog() {
+  if (!backfillOn.value) {
+    backlog.value = []
+    return
+  }
   const days: string[] = []
   for (let i = 1; i <= BACKLOG_DAYS; i++) days.push(shiftDate(today, -i))
   const results = await Promise.all(
@@ -458,7 +477,10 @@ async function skip() {
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  await loadPrefs()
+  await load()
+})
 </script>
 
 <style scoped>

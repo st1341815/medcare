@@ -44,6 +44,7 @@ type Deps struct {
 	System         *service.System
 	Signer         *auth.Signer
 	AppKeys        *store.AppKeyStore
+	Settings       *store.SettingStore
 }
 
 // Server 持有依赖与进程内状态（登录限流）。
@@ -155,6 +156,10 @@ func New(d Deps) http.Handler {
 
 	// 系统维护
 	mux.HandleFunc("POST /api/system/reset", s.requireAuth(s.handleResetSystem))
+
+	// 偏好开关（补录等）：白名单键，默认值由后端下发
+	mux.HandleFunc("GET /api/settings/prefs", s.requireAuth(s.handleGetPrefs))
+	mux.HandleFunc("PUT /api/settings/prefs", s.requireAuth(s.handlePutPrefs))
 
 	// App 接入密钥（安卓客户端用它换 token）
 	mux.HandleFunc("GET /api/app-keys", s.requireAuth(s.handleListAppKeys))
