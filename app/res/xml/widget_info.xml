@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  1.0.10：卡片高度收紧
+  minHeight 130dp → 100dp
+  保留 2 行（targetCellHeight=2）是因为布局里还有「更新于」一行小字，
+  压到 1 行会挤。实际高度由布局内容决定，垂直居中后会自动收缩。
+-->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:minWidth="180dp"
-    android:minHeight="130dp"
+    android:minHeight="100dp"
     android:targetCellWidth="2"
     android:targetCellHeight="2"
     android:updatePeriodMillis="0"
